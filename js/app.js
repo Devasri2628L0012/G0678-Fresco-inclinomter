@@ -59,15 +59,29 @@
     { id: "right", label: "C", nx: 0.77, ny: 0.72, active: false },
   ];
 
-  // Platforms (normalized coordinates)
+  // Platforms (normalized coordinates + dynamic angle & offsetY controlled by mosaic nodes)
   const platforms = [
-    { nx: 0.14, ny: 0.74, nw: 0.22, nh: 0.032, solid: true },
-    { nx: 0.64, ny: 0.74, nw: 0.22, nh: 0.032, solid: true },
-    { nx: 0.36, ny: 0.74, nw: 0.28, nh: 0.028, solid: false, poweredBy: "center" },
-    { nx: 0.34, ny: 0.56, nw: 0.32, nh: 0.032, solid: true },
-    { nx: 0.18, ny: 0.42, nw: 0.16, nh: 0.026, solid: false, poweredBy: "left" },
-    { nx: 0.66, ny: 0.42, nw: 0.16, nh: 0.026, solid: false, poweredBy: "right" },
+    { id: "base-left", nx: 0.14, ny: 0.74, nw: 0.22, nh: 0.032, solid: true, angle: 0, offsetY: 0 },
+    { id: "base-right", nx: 0.64, ny: 0.74, nw: 0.22, nh: 0.032, solid: true, angle: 0, offsetY: 0 },
+    { id: "bridge-center", nx: 0.36, ny: 0.74, nw: 0.28, nh: 0.028, solid: false, poweredBy: "center", angle: 0, offsetY: 0 },
+    { id: "deck-center", nx: 0.34, ny: 0.56, nw: 0.32, nh: 0.032, solid: true, angle: 0, offsetY: 0 },
+    { id: "wing-left", nx: 0.18, ny: 0.42, nw: 0.16, nh: 0.026, solid: false, poweredBy: "left", angle: 0, offsetY: 0 },
+    { id: "wing-right", nx: 0.66, ny: 0.42, nw: 0.16, nh: 0.026, solid: false, poweredBy: "right", angle: 0, offsetY: 0 },
   ];
+
+  // Interactive plaster-mosaic inclinometer nodes linked to platforms
+  const inclinometerNodes = [
+    { id: "node-1", label: "I", nx: 0.11, ny: 0.52, targetId: "wing-left", angle: 0, offsetY: 0 },
+    { id: "node-2", label: "II", nx: 0.5, ny: 0.82, targetId: "bridge-center", angle: 0, offsetY: 0 },
+    { id: "node-3", label: "III", nx: 0.89, ny: 0.52, targetId: "wing-right", angle: 0, offsetY: 0 },
+  ];
+
+  let activeDragNode = null;
+  let dragStartX = 0;
+  let dragStartY = 0;
+  let dragStartAngle = 0;
+  let dragStartOffsetY = 0;
+  let hoveredNode = null;
 
   const soundSettings = loadSoundSettings();
 
@@ -104,6 +118,22 @@
 
   function resetSwitchables() {
     for (const sw of switchables) sw.active = false;
+  }
+
+  function resetNodes() {
+    for (const node of inclinometerNodes) {
+      node.angle = 0;
+      node.offsetY = 0;
+      syncNodeToPlatform(node);
+    }
+    activeDragNode = null;
+  }
+
+  function syncNodeToPlatform(node) {
+    const plat = platforms.find((p) => p.id === node.targetId);
+    if (!plat) return;
+    plat.angle = node.angle;
+    plat.offsetY = node.offsetY;
   }
 
   function createButton(label, variant, onClick) {
@@ -360,6 +390,7 @@
     angle = 0;
     targetAngle = 0;
     resetSwitchables();
+    resetNodes();
     setState(GameState.PLAYING);
   }
 
@@ -367,6 +398,7 @@
     angle = 0;
     targetAngle = 0;
     resetSwitchables();
+    resetNodes();
     setState(GameState.PLAYING);
   }
 
@@ -616,16 +648,22 @@
       ctx.stroke();
     }
 
-    // Platforms
+    // Platforms (supporting angle & vertical position from connected mosaic nodes)
     for (const p of platforms) {
       const px = width * p.nx;
-      const py = height * p.ny;
+      const py = height * p.ny + (p.offsetY || 0);
       const pw = width * p.nw;
       const ph = Math.max(10, height * p.nh);
+      const cx = px + pw / 2;
+      const cy = py + ph / 2;
       const active = p.solid || isSwitchActive(p.poweredBy);
 
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(p.angle || 0);
+
       if (active) {
-        const grad = ctx.createLinearGradient(px, py, px, py + ph);
+        const grad = ctx.createLinearGradient(0, -ph / 2, 0, ph / 2);
         if (p.solid) {
           grad.addColorStop(0, "#7c5c38");
           grad.addColorStop(1, "#3f2c1a");
@@ -634,21 +672,132 @@
           grad.addColorStop(1, "rgba(2, 132, 199, 0.65)");
         }
         ctx.fillStyle = grad;
-        ctx.fillRect(px, py, pw, ph);
+        ctx.fillRect(-pw / 2, -ph / 2, pw, ph);
 
         ctx.strokeStyle = p.solid ? "#d4af37" : "#a5f3fc";
         ctx.lineWidth = 1.5;
-        ctx.strokeRect(px, py, pw, ph);
+        ctx.strokeRect(-pw / 2, -ph / 2, pw, ph);
       } else {
         // Holographic dashed outline when unpowered
         ctx.setLineDash([6, 6]);
-        ctx.strokeStyle = "rgba(148, 163, 184, 0.4)";
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.45)";
         ctx.lineWidth = 1.5;
-        ctx.strokeRect(px, py, pw, ph);
+        ctx.strokeRect(-pw / 2, -ph / 2, pw, ph);
         ctx.setLineDash([]);
       }
+      ctx.restore();
     }
     ctx.restore();
+  }
+
+  function drawInclinometerNodes() {
+    const r = Math.max(20, Math.min(width, height) * 0.036);
+
+    for (const node of inclinometerNodes) {
+      const nx = width * node.nx;
+      const ny = height * node.ny;
+      const plat = platforms.find((p) => p.id === node.targetId);
+      const isActive = activeDragNode === node;
+      const isHover = hoveredNode === node;
+
+      // Energy conduit linking node to connected platform
+      if (plat) {
+        const tx = width * (plat.nx + plat.nw / 2);
+        const ty = height * (plat.ny + plat.nh / 2) + (plat.offsetY || 0);
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(nx, ny);
+        ctx.lineTo(tx, ty);
+        ctx.strokeStyle = isActive
+          ? "rgba(56, 189, 248, 0.85)"
+          : "rgba(212, 175, 55, 0.35)";
+        ctx.lineWidth = isActive ? 2.5 : 1.5;
+        ctx.setLineDash([5, 5]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.translate(nx, ny);
+
+      // Outer mosaic ring glow
+      if (isActive || isHover) {
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 7, 0, Math.PI * 2);
+        ctx.fillStyle = isActive
+          ? "rgba(56, 189, 248, 0.25)"
+          : "rgba(242, 213, 126, 0.18)";
+        ctx.fill();
+      }
+
+      // Plaster-mosaic medallion outer tile ring
+      const tiles = 12;
+      const tileColors = ["#d4af37", "#1e3a8a", "#9a3412", "#0284c7"];
+      for (let i = 0; i < tiles; i++) {
+        const a0 = (i / tiles) * Math.PI * 2;
+        const a1 = ((i + 1) / tiles) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, a0, a1);
+        ctx.arc(0, 0, r * 0.76, a1, a0, true);
+        ctx.closePath();
+        ctx.fillStyle = tileColors[i % tileColors.length];
+        ctx.fill();
+      }
+
+      // Inner aged ivory plaster disc
+      const plaster = ctx.createRadialGradient(-r * 0.2, -r * 0.2, 2, 0, 0, r * 0.76);
+      plaster.addColorStop(0, "#f5ecd7");
+      plaster.addColorStop(0.7, "#d9ccb0");
+      plaster.addColorStop(1, "#a89878");
+      ctx.fillStyle = plaster;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.76, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Gold rim
+      ctx.strokeStyle = isActive ? "#38bdf8" : "#d4af37";
+      ctx.lineWidth = isActive ? 2.5 : 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Rotating inclinometer needle
+      ctx.save();
+      ctx.rotate(node.angle);
+      ctx.strokeStyle = "#0284c7";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.62, 0);
+      ctx.lineTo(r * 0.62, 0);
+      ctx.stroke();
+      ctx.fillStyle = "#0f172a";
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Roman numeral label
+      ctx.fillStyle = "#2b2114";
+      ctx.font = "700 10px Georgia, serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(node.label, 0, -r * 0.36);
+
+      ctx.restore();
+
+      // Live readout below node when active or hovered
+      if (isActive || isHover) {
+        const deg = ((node.angle * 180) / Math.PI).toFixed(0);
+        const dy = Math.round(-node.offsetY);
+        ctx.save();
+        ctx.fillStyle = "#f2d57e";
+        ctx.font = "600 11px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(`${deg}°  Δ${dy}px`, nx, ny + r + 15);
+        ctx.restore();
+      }
+    }
   }
 
   function drawSwitchables() {
@@ -740,6 +889,7 @@
     drawSpaceBackground();
     drawRenaissanceDome();
     drawScaffoldingAndPlatforms();
+    drawInclinometerNodes();
     drawSwitchables();
     drawInclinometerDial();
   }
@@ -755,11 +905,50 @@
 
   btnPause.addEventListener("click", togglePause);
 
+  function findNodeAt(px, py) {
+    const hitRadius = Math.max(24, Math.min(width, height) * 0.045);
+    for (const node of inclinometerNodes) {
+      if (Math.hypot(px - width * node.nx, py - height * node.ny) <= hitRadius) {
+        return node;
+      }
+    }
+    return null;
+  }
+
   canvas.addEventListener("pointermove", (event) => {
     if (currentState !== GameState.PLAYING) return;
     const rect = canvas.getBoundingClientRect();
-    const dx = event.clientX - rect.left - rect.width / 2;
-    const dy = event.clientY - rect.top - rect.height * 0.27;
+    const px = event.clientX - rect.left;
+    const py = event.clientY - rect.top;
+
+    if (activeDragNode) {
+      const dx = px - dragStartX;
+      const dy = py - dragStartY;
+      const maxAngle = (30 * Math.PI) / 180;
+      const maxOffset = Math.min(height * 0.14, 90);
+
+      activeDragNode.angle = Math.max(
+        -maxAngle,
+        Math.min(maxAngle, dragStartAngle + dx * 0.008)
+      );
+      activeDragNode.offsetY = Math.max(
+        -maxOffset,
+        Math.min(maxOffset, dragStartOffsetY + dy)
+      );
+      syncNodeToPlatform(activeDragNode);
+      canvas.style.cursor = "grabbing";
+      statusText.textContent = `Node ${activeDragNode.label}: ${(
+        (activeDragNode.angle * 180) /
+        Math.PI
+      ).toFixed(0)}° | Offset ${Math.round(-activeDragNode.offsetY)}px`;
+      return;
+    }
+
+    hoveredNode = findNodeAt(px, py);
+    canvas.style.cursor = hoveredNode ? "grab" : "default";
+
+    const dx = px - rect.width / 2;
+    const dy = py - rect.height * 0.27;
     targetAngle = Math.atan2(dy, dx);
   });
 
@@ -768,6 +957,18 @@
     const rect = canvas.getBoundingClientRect();
     const px = event.clientX - rect.left;
     const py = event.clientY - rect.top;
+
+    // Check interactive plaster-mosaic inclinometer nodes first
+    const node = findNodeAt(px, py);
+    if (node) {
+      activeDragNode = node;
+      dragStartX = px;
+      dragStartY = py;
+      dragStartAngle = node.angle;
+      dragStartOffsetY = node.offsetY;
+      canvas.style.cursor = "grabbing";
+      return;
+    }
 
     for (const sw of switchables) {
       const sx = width * sw.nx;
@@ -784,7 +985,28 @@
     }
   });
 
+  window.addEventListener("pointerup", () => {
+    if (activeDragNode) {
+      activeDragNode = null;
+      canvas.style.cursor = hoveredNode ? "grab" : "default";
+    }
+  });
+
+  canvas.addEventListener("dblclick", (event) => {
+    if (currentState !== GameState.PLAYING) return;
+    const rect = canvas.getBoundingClientRect();
+    const node = findNodeAt(event.clientX - rect.left, event.clientY - rect.top);
+    if (node) {
+      node.angle = 0;
+      node.offsetY = 0;
+      syncNodeToPlatform(node);
+      statusText.textContent = `Node ${node.label} reset`;
+    }
+  });
+
   canvas.addEventListener("pointerleave", () => {
+    hoveredNode = null;
+    if (!activeDragNode) canvas.style.cursor = "default";
     if (currentState !== GameState.PLAYING) return;
     targetAngle = 0;
   });
