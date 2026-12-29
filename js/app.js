@@ -11,6 +11,7 @@
   const MAX_LEVELS = 3;
   const SOUND_STORAGE_KEY = "fresco_inclinometer_sound";
   const CONTROL_STORAGE_KEY = "fresco_inclinometer_controls";
+  const PROGRESS_STORAGE_KEY = "fresco_inclinometer_progress";
 
   // Held keys for smooth, frame-rate-independent keyboard controls
   const pressedKeys = new Set();
@@ -121,6 +122,35 @@
 
   const soundSettings = loadSoundSettings();
   const controlSettings = loadControlSettings();
+  const progress = loadProgress();
+
+  function loadProgress() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(PROGRESS_STORAGE_KEY));
+      if (saved && typeof saved === "object") {
+        return {
+          unlockedLevel: Number.isFinite(saved.unlockedLevel)
+            ? Math.min(MAX_LEVELS, Math.max(1, saved.unlockedLevel))
+            : 1,
+          completedLevels: Array.isArray(saved.completedLevels)
+            ? saved.completedLevels
+            : [],
+          bestScore: Number.isFinite(saved.bestScore) ? saved.bestScore : 0,
+        };
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return { unlockedLevel: 1, completedLevels: [], bestScore: 0 };
+  }
+
+  function saveProgress() {
+    try {
+      localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(progress));
+    } catch {
+      // Ignore storage errors
+    }
+  }
 
   function loadControlSettings() {
     try {
@@ -472,6 +502,47 @@
     return row;
   }
 
+  function openLevelSelect() {
+    const levelInfo = [
+      { num: 1, name: "Beginner Scaffold", desc: "1 node • Gentle tilt • ∞ Practice" },
+      { num: 2, name: "Shifting Weights", desc: "3 nodes • Moving loads • 45s timer" },
+      { num: 3, name: "Grand Network Finale", desc: "Dual crystals • Instability • 30s" },
+    ];
+
+    const buttons = levelInfo.map((info) => {
+      const isUnlocked = info.num <= progress.unlockedLevel;
+      const isDone = progress.completedLevels.includes(info.num);
+      const badge = isDone ? " ✓" : isUnlocked ? "" : " (Locked)";
+      const btn = createButton(
+        `Level ${info.num}: ${info.name}${badge}`,
+        isUnlocked ? "secondary" : "secondary",
+        () => {
+          if (!isUnlocked) return;
+          level = info.num;
+          score = 0;
+          restartLevel();
+        }
+      );
+      btn.disabled = !isUnlocked;
+      btn.title = info.desc;
+      if (!isUnlocked) btn.style.opacity = "0.45";
+      return btn;
+    });
+
+    buttons.push(
+      createButton("Back to Menu", "primary", () =>
+        setState(GameState.MAIN_MENU)
+      )
+    );
+
+    renderOverlay({
+      eyebrow: `Unlocked ${progress.unlockedLevel} / ${MAX_LEVELS} • Best: ${progress.bestScore}`,
+      title: "Select Level",
+      message: "Choose an unlocked chamber to enter.",
+      buttons,
+    });
+  }
+
   function setState(nextState) {
     currentState = nextState;
     updateHud();
@@ -487,6 +558,7 @@
           message: "Align the celestial horizon across every chamber.",
           buttons: [
             createButton("Start Game", "primary", startNewGame),
+            createButton("Select Level", "secondary", openLevelSelect),
             createButton("Instructions", "secondary", openInstructions),
             createButton("Sound Settings", "secondary", openSoundSettings),
           ],
@@ -588,6 +660,16 @@
 
   function completeLevel() {
     score += level * 100;
+    if (!progress.completedLevels.includes(level)) {
+      progress.completedLevels.push(level);
+    }
+    progress.unlockedLevel = Math.min(
+      MAX_LEVELS,
+      Math.max(progress.unlockedLevel, level + 1)
+    );
+    progress.bestScore = Math.max(progress.bestScore, score);
+    saveProgress();
+
     if (level >= MAX_LEVELS) {
       setState(GameState.FINAL_VICTORY);
     } else {
