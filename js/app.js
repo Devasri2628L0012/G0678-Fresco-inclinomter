@@ -8,7 +8,7 @@
     FINAL_VICTORY: "FINAL_VICTORY",
   });
 
-  const MAX_LEVELS = 3;
+  const MAX_LEVELS = 5;
   const SOUND_STORAGE_KEY = "fresco_inclinometer_sound";
   const CONTROL_STORAGE_KEY = "fresco_inclinometer_controls";
   const PROGRESS_STORAGE_KEY = "fresco_inclinometer_progress";
@@ -408,7 +408,10 @@
 
   function getLevelTimeLimit() {
     if (isBeginnerLevel()) return Infinity;
-    return level === 2 ? 45 : 30;
+    if (level === 2) return 45;
+    if (level === 3) return 30;
+    if (level === 4) return 28;
+    return 24;
   }
 
   function formatTimer(seconds) {
@@ -647,7 +650,9 @@
     const levelInfo = [
       { num: 1, name: "Beginner Scaffold", desc: "1 node • Gentle tilt • ∞ Practice" },
       { num: 2, name: "Shifting Weights", desc: "3 nodes • Moving loads • 45s timer" },
-      { num: 3, name: "Grand Network Finale", desc: "Dual crystals • Instability • 30s" },
+      { num: 3, name: "Grand Network", desc: "Dual crystals • Instability • 30s" },
+      { num: 4, name: "Celestial Steep", desc: "Steeper slopes • Rapid debris • 28s" },
+      { num: 5, name: "Master Astrolabe", desc: "Max challenge • Moving obstacles • 24s" },
     ];
 
     const buttons = levelInfo.map((info) => {
