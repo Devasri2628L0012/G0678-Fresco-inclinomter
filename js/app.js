@@ -93,6 +93,15 @@
     tint: i % 5 === 0 ? "#f2d57e" : i % 3 === 0 ? "#a5f3fc" : "#f8fafc",
   }));
 
+  // Floating golden dome dust motes
+  const dustParticles = Array.from({ length: 28 }, (_, i) => ({
+    x: ((i * 37.9) % 100) / 100,
+    y: ((i * 61.3 + 7) % 88) / 100,
+    r: 0.9 + (i % 3) * 0.55,
+    speed: 0.008 + (i % 5) * 0.003,
+    phase: i * 0.9,
+  }));
+
   // Switchables (normalized to the canvas stage)
   const switchables = [
     { id: "left", label: "A", nx: 0.23, ny: 0.72, active: false },
@@ -974,9 +983,12 @@
       ctx.fill();
 
       ctx.fillStyle = "#f2d57e";
+      ctx.shadowColor = i % 2 === 0 ? "#f2d57e" : "#38bdf8";
+      ctx.shadowBlur = 4 + 4 * Math.sin(time * 2.2 + i * 0.6);
       ctx.beginPath();
       ctx.arc(cx, cy, r * 0.25, 0, Math.PI * 2);
       ctx.fill();
+      ctx.shadowBlur = 0;
     }
     ctx.restore();
   }
@@ -1859,9 +1871,25 @@
     }
   }
 
+  function drawDustParticles() {
+    ctx.save();
+    for (const d of dustParticles) {
+      const x = ((d.x + time * d.speed) % 1) * width;
+      const y = (d.y + Math.sin(time * 0.7 + d.phase) * 0.015) * height;
+      const alpha = 0.22 + 0.25 * Math.sin(time * 1.8 + d.phase);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = "#f2d57e";
+      ctx.beginPath();
+      ctx.arc(x, y, d.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function draw() {
     drawSpaceBackground();
     drawRenaissanceDome();
+    drawDustParticles();
     drawScaffoldingAndPlatforms();
     drawBalanceOrb();
     drawDebris();
