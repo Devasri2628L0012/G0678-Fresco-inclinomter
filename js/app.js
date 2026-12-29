@@ -38,6 +38,23 @@
   let angle = 0;
   let targetAngle = 0;
   let time = 0;
+  let lastTimestamp = 0;
+
+  // Lightweight balance & beam physics
+  const physics = {
+    gravity: 680, // px/s² along slope
+    balanceSensitivity: 0.0011, // beam torque sensitivity to orb offset
+    playerSensitivity: 0.48, // max player tilt input (radians)
+    friction: 0.985, // velocity damping per frame
+    warningAngle: (22 * Math.PI) / 180,
+    tippingLimit: (34 * Math.PI) / 180,
+    beamAngle: 0,
+    beamAngularVel: 0,
+    orbPos: 0, // px offset from beam center
+    orbVel: 0, // px/s along beam
+    orbRadius: 11,
+    balanceProgress: 0, // 0..1 to complete level
+  };
 
   let currentState = GameState.MAIN_MENU;
   let level = 1;
@@ -127,6 +144,16 @@
       syncNodeToPlatform(node);
     }
     activeDragNode = null;
+  }
+
+  function resetPhysics() {
+    physics.beamAngle = 0;
+    physics.beamAngularVel = 0;
+    physics.orbPos = (Math.random() > 0.5 ? 1 : -1) * 18;
+    physics.orbVel = 0;
+    physics.balanceProgress = 0;
+    angle = 0;
+    targetAngle = 0;
   }
 
   function syncNodeToPlatform(node) {
@@ -387,18 +414,16 @@
   function startNewGame() {
     level = 1;
     score = 0;
-    angle = 0;
-    targetAngle = 0;
     resetSwitchables();
     resetNodes();
+    resetPhysics();
     setState(GameState.PLAYING);
   }
 
   function restartLevel() {
-    angle = 0;
-    targetAngle = 0;
     resetSwitchables();
     resetNodes();
+    resetPhysics();
     setState(GameState.PLAYING);
   }
 
@@ -885,19 +910,138 @@
     ctx.fillText(`${degrees}°`, cx, cy + radius + 18);
   }
 
+  function drawBalanceOrb() {
+    const deck = platforms.find((p) => p.id === "deck-center");
+    if (!deck) return;
+
+    const beamW = width * deck.nw;
+    const beamH = Math.max(10, height * deck.nh);
+    const cx = width * (deck.nx + deck.nw / 2);
+    const cy = height * (deck.ny + deck.nh / 2) + (deck.offsetY || 0);
+    const absAngle = Math.abs(physics.beamAngle);
+    const isDanger = absAngle >= physics.warningAngle;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(physics.beamAngle);
+
+    // Safe equilibrium zone in the center of the beam
+    const zoneW = beamW * 0.22;
+    ctx.fillStyle = "rgba(56, 189, 248, 0.18)";
+    ctx.fillRect(-zoneW / 2, -beamH / 2 - 4, zoneW, 4);
+
+    // Orb position on top of the beam
+    const ox = physics.orbPos;
+    const oy = -beamH / 2 - physics.orbRadius;
+
+    // Balance progress halo
+    if (physics.balanceProgress > 0) {
+      ctx.beginPath();
+      ctx.arc(
+        ox,
+        oy,
+        physics.orbRadius + 7,
+        -Math.PI / 2,
+        -Math.PI / 2 + physics.balanceProgress * Math.PI * 2
+      );
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+
+    // Glowing orb
+    const orbGrad = ctx.createRadialGradient(
+      ox - 3,
+      oy - 3,
+      2,
+      ox,
+      oy,
+      physics.orbRadius
+    );
+    orbGrad.addColorStop(0, "#fff7d6");
+    orbGrad.addColorStop(0.55, isDanger ? "#f87171" : "#f2d57e");
+    orbGrad.addColorStop(1, isDanger ? "#991b1b" : "#8b6914");
+
+    ctx.fillStyle = orbGrad;
+    ctx.beginPath();
+    ctx.arc(ox, oy, physics.orbRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = isDanger ? "#fecaca" : "#38bdf8";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function updatePhysics(dt) {
+    const deck = platforms.find((p) => p.id === "deck-center");
+    if (!deck) return;
+
+    const beamHalfW = (width * deck.nw) / 2;
+    const levelScale = 1 + (level - 1) * 0.25;
+
+    // Player tilt steering + gravity torque from the orb's offset
+    const steerTarget = Math.max(
+      -physics.playerSensitivity,
+      Math.min(physics.playerSensitivity, targetAngle)
+    );
+    const springTorque = (steerTarget - physics.beamAngle) * 5.2;
+    const orbTorque =
+      physics.orbPos * physics.balanceSensitivity * levelScale * 1.4;
+
+    physics.beamAngularVel += (springTorque + orbTorque) * dt;
+    physics.beamAngularVel *= Math.pow(0.25, dt); // angular damping
+    physics.beamAngle += physics.beamAngularVel * dt;
+
+    // Sync central beam angle & upper inclinometer dial
+    deck.angle = physics.beamAngle;
+    angle = physics.beamAngle;
+
+    // Gravity-based orb rolling along the beam slope
+    const slopeAccel = physics.gravity * Math.sin(physics.beamAngle) * levelScale;
+    physics.orbVel += slopeAccel * dt;
+    physics.orbVel *= Math.pow(physics.friction, dt * 60);
+    physics.orbPos += physics.orbVel * dt;
+
+    // Tipping limits: hard angle limit or orb falls off beam
+    if (
+      Math.abs(physics.beamAngle) >= physics.tippingLimit ||
+      Math.abs(physics.orbPos) > beamHalfW
+    ) {
+      setState(GameState.GAME_OVER);
+      return;
+    }
+
+    // Balance progress when orb stays within the center equilibrium zone
+    if (Math.abs(physics.orbPos) <= beamHalfW * 0.22) {
+      physics.balanceProgress = Math.min(1, physics.balanceProgress + dt * 0.35);
+      if (physics.balanceProgress >= 1) {
+        completeLevel();
+      }
+    } else {
+      physics.balanceProgress = Math.max(0, physics.balanceProgress - dt * 0.15);
+    }
+  }
+
   function draw() {
     drawSpaceBackground();
     drawRenaissanceDome();
     drawScaffoldingAndPlatforms();
+    drawBalanceOrb();
     drawInclinometerNodes();
     drawSwitchables();
     drawInclinometerDial();
   }
 
-  function animate() {
-    time += 0.016;
+  function animate(timestamp = 0) {
+    const dt = lastTimestamp
+      ? Math.min(0.05, (timestamp - lastTimestamp) / 1000)
+      : 0.016;
+    lastTimestamp = timestamp;
+    time += dt;
+
     if (currentState === GameState.PLAYING) {
-      angle += (targetAngle - angle) * 0.12;
+      updatePhysics(dt);
     }
     draw();
     requestAnimationFrame(animate);
