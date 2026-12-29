@@ -10,6 +10,10 @@
 
   const MAX_LEVELS = 3;
   const SOUND_STORAGE_KEY = "fresco_inclinometer_sound";
+  const CONTROL_STORAGE_KEY = "fresco_inclinometer_controls";
+
+  // Held keys for smooth, frame-rate-independent keyboard controls
+  const pressedKeys = new Set();
 
   const canvas = document.getElementById("appCanvas");
   const stage = canvas.parentElement;
@@ -107,6 +111,33 @@
   let hoveredNode = null;
 
   const soundSettings = loadSoundSettings();
+  const controlSettings = loadControlSettings();
+
+  function loadControlSettings() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(CONTROL_STORAGE_KEY));
+      if (saved && Number.isFinite(saved.sensitivity)) {
+        return {
+          sensitivity: Math.min(200, Math.max(50, saved.sensitivity)),
+        };
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return { sensitivity: 100 };
+  }
+
+  function saveControlSettings() {
+    try {
+      localStorage.setItem(CONTROL_STORAGE_KEY, JSON.stringify(controlSettings));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  function getSensitivityFactor() {
+    return controlSettings.sensitivity / 100;
+  }
 
   function loadSoundSettings() {
     try {
@@ -238,10 +269,10 @@
     list.className = "instructions-list";
 
     const items = [
-      ["Move", "Glide pointer to tilt the celestial inclinometer."],
-      ["Switches", "Click glowing dome switches (A, B, C) to power bridges."],
+      ["Keyboard", "A / D or Left / Right to tilt the inclinometer."],
+      ["Nodes", "Drag plaster-mosaic nodes (I, II, III) to adjust angle & height."],
+      ["Reset", "Press R or double-click a node to level it."],
       ["Pause", "Press P or Escape during play to open the menu."],
-      ["Victory", `Complete all ${MAX_LEVELS} chambers for Final Victory.`],
     ];
 
     for (const [key, desc] of items) {
@@ -309,16 +340,49 @@
     volWrap.append(slider, volValue);
     volumeRow.append(volLabel, volWrap);
 
-    container.append(musicRow, sfxRow, volumeRow);
+    const sensRow = document.createElement("div");
+    sensRow.className = "setting-row";
+    const sensLabel = document.createElement("span");
+    sensLabel.className = "setting-label";
+    sensLabel.textContent = "Sensitivity";
+
+    const sensWrap = document.createElement("div");
+    sensWrap.className = "volume-control";
+    const sensSlider = document.createElement("input");
+    sensSlider.type = "range";
+    sensSlider.min = "50";
+    sensSlider.max = "200";
+    sensSlider.step = "5";
+    sensSlider.value = String(controlSettings.sensitivity);
+    sensSlider.setAttribute("aria-label", "Control Sensitivity");
+
+    const sensValue = document.createElement("span");
+    sensValue.className = "volume-value";
+    sensValue.textContent = `${controlSettings.sensitivity}%`;
+
+    sensSlider.addEventListener("input", () => {
+      controlSettings.sensitivity = Number(sensSlider.value);
+      sensValue.textContent = `${controlSettings.sensitivity}%`;
+      saveControlSettings();
+    });
+
+    sensWrap.append(sensSlider, sensValue);
+    sensRow.append(sensLabel, sensWrap);
+
+    container.append(musicRow, sfxRow, volumeRow, sensRow);
 
     renderOverlay({
-      eyebrow: "Acoustics • Chamber",
-      title: "Sound Settings",
-      message: "Tune the harmonic audio levels.",
+      eyebrow: "Acoustics & Controls",
+      title: "Settings",
+      message: "Tune audio levels and inclinometer sensitivity.",
       body: container,
       buttons: [
-        createButton("Back to Menu", "primary", () =>
-          setState(GameState.MAIN_MENU)
+        createButton("Back", "primary", () =>
+          setState(
+            currentState === GameState.PAUSED
+              ? GameState.PAUSED
+              : GameState.MAIN_MENU
+          )
         ),
       ],
     });
@@ -1085,12 +1149,27 @@
     const safeBoundary = beamW * physics.safeBoundaryRatio;
     const levelScale = 1 + (level - 1) * 0.25;
 
+    // Keyboard tilt adjustment (smooth & responsive)
+    const sens = getSensitivityFactor();
+    const tiltLeft =
+      pressedKeys.has("ArrowLeft") || pressedKeys.has("a") || pressedKeys.has("A");
+    const tiltRight =
+      pressedKeys.has("ArrowRight") || pressedKeys.has("d") || pressedKeys.has("D");
+
+    if (tiltLeft || tiltRight) {
+      const dir = (tiltRight ? 1 : 0) - (tiltLeft ? 1 : 0);
+      targetAngle = Math.max(
+        -physics.playerSensitivity,
+        Math.min(physics.playerSensitivity, targetAngle + dir * 1.15 * sens * dt)
+      );
+    }
+
     // Player tilt steering + gravity torque from the crystal's offset
     const steerTarget = Math.max(
       -physics.playerSensitivity,
       Math.min(physics.playerSensitivity, targetAngle)
     );
-    const springTorque = (steerTarget - physics.beamAngle) * 5.2;
+    const springTorque = (steerTarget - physics.beamAngle) * 5.2 * sens;
     const orbTorque =
       physics.orbPos * physics.balanceSensitivity * levelScale * 1.4;
 
@@ -1185,11 +1264,11 @@
 
       activeDragNode.angle = Math.max(
         -maxAngle,
-        Math.min(maxAngle, dragStartAngle + dx * 0.008)
+        Math.min(maxAngle, dragStartAngle + dx * 0.008 * getSensitivityFactor())
       );
       activeDragNode.offsetY = Math.max(
         -maxOffset,
-        Math.min(maxOffset, dragStartOffsetY + dy)
+        Math.min(maxOffset, dragStartOffsetY + dy * getSensitivityFactor())
       );
       syncNodeToPlatform(activeDragNode);
       canvas.style.cursor = "grabbing";
@@ -1268,11 +1347,24 @@
   });
 
   window.addEventListener("keydown", (event) => {
+    pressedKeys.add(event.key);
     if (event.key === "Escape" || event.key.toLowerCase() === "p") {
       togglePause();
+    } else if (event.key.toLowerCase() === "r" && currentState === GameState.PLAYING) {
+      targetAngle = 0;
+      resetNodes();
+      statusText.textContent = "Inclinometer & nodes reset";
     } else if (event.key === "Enter" && currentState === GameState.MAIN_MENU) {
       startNewGame();
     }
+  });
+
+  window.addEventListener("keyup", (event) => {
+    pressedKeys.delete(event.key);
+  });
+
+  window.addEventListener("blur", () => {
+    pressedKeys.clear();
   });
 
   window.addEventListener("resize", resizeCanvas);
