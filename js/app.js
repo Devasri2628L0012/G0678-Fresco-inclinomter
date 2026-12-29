@@ -265,7 +265,7 @@
 
   function getLevelTimeLimit() {
     if (isBeginnerLevel()) return Infinity;
-    return level === 2 ? 45 : 35;
+    return level === 2 ? 45 : 30;
   }
 
   function formatTimer(seconds) {
@@ -1207,6 +1207,26 @@
       ctx.lineWidth = 1;
       ctx.stroke();
       ctx.restore();
+
+      // Secondary harmonic crystal on the final challenge (Level 3)
+      if (level >= 3) {
+        const ox2 = -physics.orbPos * 0.65;
+        const r2 = r * 0.72;
+        ctx.save();
+        ctx.translate(ox2, -beamH / 2 - r2 - 2);
+        ctx.beginPath();
+        ctx.moveTo(0, -r2 * 1.2);
+        ctx.lineTo(r2 * 0.85, -r2 * 0.1);
+        ctx.lineTo(0, r2 * 1.1);
+        ctx.lineTo(-r2 * 0.85, -r2 * 0.1);
+        ctx.closePath();
+        ctx.fillStyle = "rgba(242, 213, 126, 0.85)";
+        ctx.fill();
+        ctx.strokeStyle = "#a5f3fc";
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     ctx.restore();
