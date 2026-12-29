@@ -1195,6 +1195,17 @@
     ctx.fillStyle = "rgba(56, 189, 248, 0.22)";
     ctx.fillRect(-zoneW / 2, -beamH / 2 - 4, zoneW, 4);
 
+    // Animated plaster drying sheen across beam top surface
+    const dryingPulse = 0.5 + 0.5 * Math.sin(time * (2.5 + physics.balanceProgress * 5));
+    const dryColor =
+      stability > 55
+        ? `rgba(245, 236, 215, ${0.28 + dryingPulse * 0.18})`
+        : stability > 25
+        ? `rgba(251, 191, 36, ${0.35 + dryingPulse * 0.25})`
+        : `rgba(248, 113, 113, ${0.42 + dryingPulse * 0.3})`;
+    ctx.fillStyle = dryColor;
+    ctx.fillRect(-beamW / 2, -beamH / 2, beamW * physics.balanceProgress, 4);
+
     // Safe boundary brackets on the beam
     ctx.strokeStyle = isDanger ? "#f87171" : "rgba(242, 213, 126, 0.85)";
     ctx.lineWidth = 2;
@@ -1471,16 +1482,22 @@
       return;
     }
 
-    // Update timer & remaining stability
+    // Update timer & remaining stability with animated plaster drying penalty
+    // Timely leveling of the inclinometer slows the drying penalty by 60%
     levelTimer += dt;
+    const isWellLeveled = Math.abs(physics.beamAngle) < physics.warningAngle * 0.6;
+    const dryingPenaltyScale = isWellLeveled ? 0.4 : 1.0;
     const dangerRatio = Math.max(
       Math.abs(physics.beamAngle) / physics.tippingLimit,
       Math.abs(physics.orbPos) / safeBoundary
     );
+    if (!beginner && physics.balanceProgress > 0.15) {
+      stability = Math.max(0, stability - (1.8 * levelScale * dryingPenaltyScale) * dt);
+    }
     if (dangerRatio > 0.6) {
-      stability = Math.max(0, stability - (dangerRatio - 0.6) * 45 * dt);
-    } else {
-      stability = Math.min(100, stability + 6 * dt);
+      stability = Math.max(0, stability - (dangerRatio - 0.6) * 45 * dryingPenaltyScale * dt);
+    } else if (isWellLeveled) {
+      stability = Math.min(100, stability + 5 * dt);
     }
     if (stability <= 0) {
       shatterCrystal("Structure Lost Stability");
