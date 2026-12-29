@@ -37,11 +37,37 @@
   let dpr = 1;
   let angle = 0;
   let targetAngle = 0;
-  let menuSpin = 0;
+  let time = 0;
 
   let currentState = GameState.MAIN_MENU;
   let level = 1;
   let score = 0;
+
+  // Deterministic starfield (normalized 0..1 coordinates)
+  const stars = Array.from({ length: 90 }, (_, i) => ({
+    x: ((i * 73.13) % 100) / 100,
+    y: ((i * 41.77 + 13) % 72) / 100,
+    r: 0.7 + ((i * 19) % 10) / 7,
+    phase: (i * 1.37) % (Math.PI * 2),
+    tint: i % 5 === 0 ? "#f2d57e" : i % 3 === 0 ? "#a5f3fc" : "#f8fafc",
+  }));
+
+  // Switchables (normalized to the canvas stage)
+  const switchables = [
+    { id: "left", label: "A", nx: 0.23, ny: 0.72, active: false },
+    { id: "center", label: "B", nx: 0.5, ny: 0.54, active: false },
+    { id: "right", label: "C", nx: 0.77, ny: 0.72, active: false },
+  ];
+
+  // Platforms (normalized coordinates)
+  const platforms = [
+    { nx: 0.14, ny: 0.74, nw: 0.22, nh: 0.032, solid: true },
+    { nx: 0.64, ny: 0.74, nw: 0.22, nh: 0.032, solid: true },
+    { nx: 0.36, ny: 0.74, nw: 0.28, nh: 0.028, solid: false, poweredBy: "center" },
+    { nx: 0.34, ny: 0.56, nw: 0.32, nh: 0.032, solid: true },
+    { nx: 0.18, ny: 0.42, nw: 0.16, nh: 0.026, solid: false, poweredBy: "left" },
+    { nx: 0.66, ny: 0.42, nw: 0.16, nh: 0.026, solid: false, poweredBy: "right" },
+  ];
 
   const soundSettings = loadSoundSettings();
 
@@ -69,6 +95,15 @@
     } catch {
       // Ignore storage errors
     }
+  }
+
+  function isSwitchActive(id) {
+    const sw = switchables.find((s) => s.id === id);
+    return sw ? sw.active : false;
+  }
+
+  function resetSwitchables() {
+    for (const sw of switchables) sw.active = false;
   }
 
   function createButton(label, variant, onClick) {
@@ -107,8 +142,8 @@
     list.className = "instructions-list";
 
     const items = [
-      ["Move", "Glide pointer or touch to tilt the astrolabe horizon."],
-      ["Balance", "Keep the dial aligned to clear each chamber."],
+      ["Move", "Glide pointer to tilt the celestial inclinometer."],
+      ["Switches", "Click glowing dome switches (A, B, C) to power bridges."],
       ["Pause", "Press P or Escape during play to open the menu."],
       ["Victory", `Complete all ${MAX_LEVELS} chambers for Final Victory.`],
     ];
@@ -126,7 +161,7 @@
     renderOverlay({
       eyebrow: "Codex • Controls",
       title: "Instructions",
-      message: "Master the celestial inclinometer.",
+      message: "Master the dome scaffolding and celestial dial.",
       body: list,
       buttons: [
         createButton("Start Game", "primary", startNewGame),
@@ -245,7 +280,7 @@
       case GameState.PLAYING:
         hud.hidden = false;
         stateOverlay.hidden = true;
-        statusText.textContent = "Playing";
+        statusText.textContent = "Playing — Click switches A, B, C";
         break;
 
       case GameState.PAUSED:
@@ -324,12 +359,14 @@
     score = 0;
     angle = 0;
     targetAngle = 0;
+    resetSwitchables();
     setState(GameState.PLAYING);
   }
 
   function restartLevel() {
     angle = 0;
     targetAngle = 0;
+    resetSwitchables();
     setState(GameState.PLAYING);
   }
 
@@ -373,93 +410,343 @@
     draw();
   }
 
-  function draw() {
-    ctx.clearRect(0, 0, width, height);
+  function drawSpaceBackground() {
+    const sky = ctx.createLinearGradient(0, 0, 0, height);
+    sky.addColorStop(0, "#050711");
+    sky.addColorStop(0.5, "#0d1228");
+    sky.addColorStop(1, "#181426");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, width, height);
 
-    const cx = width / 2;
-    const cy = height / 2;
-    const radius = Math.min(width, height) * 0.34;
+    // Subtle cosmic nebula glows
+    const nebulaA = ctx.createRadialGradient(
+      width * 0.2,
+      height * 0.22,
+      10,
+      width * 0.2,
+      height * 0.22,
+      Math.max(width, height) * 0.42
+    );
+    nebulaA.addColorStop(0, "rgba(56, 189, 248, 0.14)");
+    nebulaA.addColorStop(0.6, "rgba(67, 56, 202, 0.06)");
+    nebulaA.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = nebulaA;
+    ctx.fillRect(0, 0, width, height);
 
-    // Subtle Renaissance blueprint grid
+    const nebulaB = ctx.createRadialGradient(
+      width * 0.82,
+      height * 0.28,
+      10,
+      width * 0.82,
+      height * 0.28,
+      Math.max(width, height) * 0.36
+    );
+    nebulaB.addColorStop(0, "rgba(212, 175, 55, 0.12)");
+    nebulaB.addColorStop(0.65, "rgba(124, 58, 237, 0.06)");
+    nebulaB.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = nebulaB;
+    ctx.fillRect(0, 0, width, height);
+
+    // Twinkling stars
+    for (const s of stars) {
+      const alpha = 0.45 + 0.45 * Math.sin(time * 1.4 + s.phase);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = s.tint;
+      ctx.beginPath();
+      ctx.arc(s.x * width, s.y * height, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    // Distant ringed planet visible through the dome sky
+    const px = width * 0.8;
+    const py = height * 0.2;
+    const pr = Math.min(width, height) * 0.055;
     ctx.save();
-    ctx.strokeStyle = "rgba(212, 175, 55, 0.06)";
-    ctx.lineWidth = 1;
-    const gridSize = 44;
-    for (let x = cx % gridSize; x < width; x += gridSize) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, height);
-      ctx.stroke();
-    }
-    for (let y = cy % gridSize; y < height; y += gridSize) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
-      ctx.stroke();
-    }
+    ctx.translate(px, py);
+    const planetGrad = ctx.createRadialGradient(-pr * 0.3, -pr * 0.3, pr * 0.1, 0, 0, pr);
+    planetGrad.addColorStop(0, "#f2d57e");
+    planetGrad.addColorStop(0.55, "#5b4a78");
+    planetGrad.addColorStop(1, "#1a1730");
+    ctx.fillStyle = planetGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, pr, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.rotate(-0.28);
+    ctx.strokeStyle = "rgba(242, 213, 126, 0.45)";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, pr * 1.85, pr * 0.42, 0, 0, Math.PI * 2);
+    ctx.stroke();
     ctx.restore();
+  }
 
-    // Outer astrolabe ring
+  function drawMosaicBand(y, bandHeight) {
+    const tileW = 28;
+    const cols = Math.ceil(width / tileW) + 1;
+
     ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(currentState === GameState.MAIN_MENU ? menuSpin : 0);
+    ctx.fillStyle = "#1d1a26";
+    ctx.fillRect(0, y, width, bandHeight);
 
-    ctx.strokeStyle = "rgba(212, 175, 55, 0.32)";
+    ctx.strokeStyle = "rgba(212, 175, 55, 0.65)";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.arc(0, 0, radius + 18, 0, Math.PI * 2);
+    ctx.moveTo(0, y);
+    ctx.lineTo(width, y);
+    ctx.moveTo(0, y + bandHeight);
+    ctx.lineTo(width, y + bandHeight);
     ctx.stroke();
 
-    ctx.strokeStyle = "rgba(212, 175, 55, 0.5)";
+    const colors = ["#d4af37", "#1e3a8a", "#9a3412", "#0284c7"];
+    for (let i = 0; i < cols; i++) {
+      const cx = i * tileW + tileW / 2;
+      const cy = y + bandHeight / 2;
+      const r = Math.min(tileW, bandHeight) * 0.34;
+
+      ctx.fillStyle = colors[i % colors.length];
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - r);
+      ctx.lineTo(cx + r, cy);
+      ctx.lineTo(cx, cy + r);
+      ctx.lineTo(cx - r, cy);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = "#f2d57e";
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawRenaissanceDome() {
+    const cx = width / 2;
+    const baseY = height * 0.9;
+    const rx = width * 0.48;
+    const ry = height * 0.8;
+
+    // Outer vaulted shell
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(cx, baseY, rx, ry, 0, Math.PI, 0, false);
+    ctx.lineTo(cx + rx, height);
+    ctx.lineTo(cx - rx, height);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(24, 21, 34, 0.45)";
+    ctx.fill();
+
+    // Inner ribbed arches
+    const ribs = 6;
+    ctx.strokeStyle = "rgba(212, 175, 55, 0.26)";
+    ctx.lineWidth = 2;
+    for (let i = 0; i <= ribs; i++) {
+      const t = i / ribs;
+      const ribRx = rx * (0.28 + 0.72 * t);
+      ctx.beginPath();
+      ctx.ellipse(cx, baseY, ribRx, ry * 0.96, 0, Math.PI, 0, false);
+      ctx.stroke();
+    }
+
+    // Concentric dome rings
+    for (const frac of [0.35, 0.58, 0.8]) {
+      ctx.strokeStyle = "rgba(212, 175, 55, 0.22)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(cx, baseY, rx * frac, ry * frac, 0, Math.PI, 0, false);
+      ctx.stroke();
+    }
+
+    // Primary golden arch rim
+    ctx.strokeStyle = "rgba(212, 175, 55, 0.72)";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(cx, baseY, rx, ry, 0, Math.PI, 0, false);
+    ctx.stroke();
+
+    // Decorative oculus at the dome crown
+    const oculusY = baseY - ry;
+    const oculusR = Math.min(width, height) * 0.085;
+    ctx.fillStyle = "rgba(5, 7, 17, 0.7)";
+    ctx.beginPath();
+    ctx.arc(cx, oculusY + oculusR * 0.4, oculusR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#d4af37";
     ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // Lower mosaic frieze
+    drawMosaicBand(height * 0.9, height * 0.1);
+    ctx.restore();
+  }
+
+  function drawScaffoldingAndPlatforms() {
+    const floorY = height * 0.9;
+
+    // Vertical scaffolding struts & X cross-bracing
+    const struts = [0.16, 0.34, 0.66, 0.84];
+    ctx.save();
+    for (const sx of struts) {
+      const x = width * sx;
+      ctx.strokeStyle = "rgba(180, 140, 78, 0.45)";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(x, height * 0.38);
+      ctx.lineTo(x, floorY);
+      ctx.stroke();
+    }
+
+    // Cross-bracing bays
+    const bays = [
+      [0.16, 0.34, 0.56, 0.74],
+      [0.66, 0.84, 0.56, 0.74],
+      [0.16, 0.34, 0.74, 0.9],
+      [0.66, 0.84, 0.74, 0.9],
+    ];
+    ctx.strokeStyle = "rgba(212, 175, 55, 0.25)";
+    ctx.lineWidth = 1.5;
+    for (const [x1, x2, y1, y2] of bays) {
+      ctx.beginPath();
+      ctx.moveTo(width * x1, height * y1);
+      ctx.lineTo(width * x2, height * y2);
+      ctx.moveTo(width * x2, height * y1);
+      ctx.lineTo(width * x1, height * y2);
+      ctx.stroke();
+    }
+
+    // Platforms
+    for (const p of platforms) {
+      const px = width * p.nx;
+      const py = height * p.ny;
+      const pw = width * p.nw;
+      const ph = Math.max(10, height * p.nh);
+      const active = p.solid || isSwitchActive(p.poweredBy);
+
+      if (active) {
+        const grad = ctx.createLinearGradient(px, py, px, py + ph);
+        if (p.solid) {
+          grad.addColorStop(0, "#7c5c38");
+          grad.addColorStop(1, "#3f2c1a");
+        } else {
+          grad.addColorStop(0, "rgba(56, 189, 248, 0.9)");
+          grad.addColorStop(1, "rgba(2, 132, 199, 0.65)");
+        }
+        ctx.fillStyle = grad;
+        ctx.fillRect(px, py, pw, ph);
+
+        ctx.strokeStyle = p.solid ? "#d4af37" : "#a5f3fc";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(px, py, pw, ph);
+      } else {
+        // Holographic dashed outline when unpowered
+        ctx.setLineDash([6, 6]);
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.4)";
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(px, py, pw, ph);
+        ctx.setLineDash([]);
+      }
+    }
+    ctx.restore();
+  }
+
+  function drawSwitchables() {
+    for (const sw of switchables) {
+      const x = width * sw.nx;
+      const y = height * sw.ny;
+      const r = 13;
+
+      ctx.save();
+      // Pedestal
+      ctx.fillStyle = "#2b2533";
+      ctx.fillRect(x - 10, y + 6, 20, 12);
+
+      // Glow aura
+      ctx.beginPath();
+      ctx.arc(x, y, r + 6, 0, Math.PI * 2);
+      ctx.fillStyle = sw.active
+        ? "rgba(56, 189, 248, 0.25)"
+        : "rgba(212, 175, 55, 0.16)";
+      ctx.fill();
+
+      // Switch orb
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = sw.active ? "#38bdf8" : "#3a3140";
+      ctx.fill();
+      ctx.strokeStyle = sw.active ? "#f8fafc" : "#d4af37";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Label
+      ctx.fillStyle = sw.active ? "#0b0d14" : "#f2d57e";
+      ctx.font = "700 12px Georgia, serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(sw.label, x, y + 0.5);
+      ctx.restore();
+    }
+  }
+
+  function drawInclinometerDial() {
+    const cx = width / 2;
+    const cy = height * 0.27;
+    const radius = Math.min(width, height) * 0.13;
+
+    ctx.save();
+    ctx.translate(cx, cy);
+
+    ctx.strokeStyle = "rgba(212, 175, 55, 0.65)";
+    ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(0, 0, radius, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Degree ticks
-    for (let deg = 0; deg < 360; deg += 15) {
+    for (let deg = 0; deg < 360; deg += 30) {
       const rad = (deg * Math.PI) / 180;
-      const isMajor = deg % 45 === 0;
-      const inner = radius - (isMajor ? 14 : 7);
-      ctx.strokeStyle = isMajor ? "rgba(242, 213, 126, 0.85)" : "rgba(212, 175, 55, 0.35)";
+      const isMajor = deg % 90 === 0;
+      const inner = radius - (isMajor ? 9 : 5);
+      ctx.strokeStyle = isMajor ? "#f2d57e" : "rgba(212, 175, 55, 0.45)";
       ctx.lineWidth = isMajor ? 2 : 1;
       ctx.beginPath();
       ctx.moveTo(Math.cos(rad) * inner, Math.sin(rad) * inner);
       ctx.lineTo(Math.cos(rad) * radius, Math.sin(rad) * radius);
       ctx.stroke();
     }
-    ctx.restore();
 
-    // Horizon indicator line
-    ctx.save();
-    ctx.translate(cx, cy);
     ctx.rotate(angle);
     ctx.strokeStyle = "#38bdf8";
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.moveTo(-radius * 0.8, 0);
-    ctx.lineTo(radius * 0.8, 0);
+    ctx.moveTo(-radius * 0.78, 0);
+    ctx.lineTo(radius * 0.78, 0);
     ctx.stroke();
 
-    // Center pivot
     ctx.fillStyle = "#f2d57e";
     ctx.beginPath();
-    ctx.arc(0, 0, 5, 0, Math.PI * 2);
+    ctx.arc(0, 0, 4, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
-    // Angle readout
     const degrees = ((angle * 180) / Math.PI).toFixed(1);
     ctx.fillStyle = "#f6efe2";
-    ctx.font = "600 18px Georgia, serif";
+    ctx.font = "600 13px Georgia, serif";
     ctx.textAlign = "center";
-    ctx.fillText(`${degrees}°`, cx, cy + radius + 42);
+    ctx.fillText(`${degrees}°`, cx, cy + radius + 18);
+  }
+
+  function draw() {
+    drawSpaceBackground();
+    drawRenaissanceDome();
+    drawScaffoldingAndPlatforms();
+    drawSwitchables();
+    drawInclinometerDial();
   }
 
   function animate() {
-    if (currentState === GameState.MAIN_MENU) {
-      menuSpin += 0.002;
-    } else if (currentState === GameState.PLAYING) {
+    time += 0.016;
+    if (currentState === GameState.PLAYING) {
       angle += (targetAngle - angle) * 0.12;
     }
     draw();
@@ -472,8 +759,29 @@
     if (currentState !== GameState.PLAYING) return;
     const rect = canvas.getBoundingClientRect();
     const dx = event.clientX - rect.left - rect.width / 2;
-    const dy = event.clientY - rect.top - rect.height / 2;
+    const dy = event.clientY - rect.top - rect.height * 0.27;
     targetAngle = Math.atan2(dy, dx);
+  });
+
+  canvas.addEventListener("pointerdown", (event) => {
+    if (currentState !== GameState.PLAYING) return;
+    const rect = canvas.getBoundingClientRect();
+    const px = event.clientX - rect.left;
+    const py = event.clientY - rect.top;
+
+    for (const sw of switchables) {
+      const sx = width * sw.nx;
+      const sy = height * sw.ny;
+      if (Math.hypot(px - sx, py - sy) <= 22) {
+        sw.active = !sw.active;
+        if (sw.active) {
+          score += 50;
+          updateHud();
+        }
+        statusText.textContent = `Switch ${sw.label}: ${sw.active ? "Active" : "Off"}`;
+        break;
+      }
+    }
   });
 
   canvas.addEventListener("pointerleave", () => {
@@ -491,7 +799,6 @@
 
   window.addEventListener("resize", resizeCanvas);
 
-  // Expose minimal API for debugging or future game logic
   window.GameApp = {
     GameState,
     getState: () => currentState,
