@@ -773,7 +773,7 @@
         renderOverlay({
           eyebrow: "Grand Master of Balance",
           title: "Final Victory",
-          message: `All ${MAX_LEVELS} chambers cleared! Final score: ${score}.`,
+          message: `Congratulations, you have mastered the Fresco Inclinometer! All ${MAX_LEVELS} chambers cleared — Final score: ${score}.`,
           buttons: [
             createButton("Play Again", "primary", startNewGame),
             createButton("Main Menu", "secondary", () =>
