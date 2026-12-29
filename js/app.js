@@ -1,8 +1,27 @@
 (() => {
+  const GameState = Object.freeze({
+    MAIN_MENU: "MAIN_MENU",
+    PLAYING: "PLAYING",
+    PAUSED: "PAUSED",
+    LEVEL_COMPLETE: "LEVEL_COMPLETE",
+    GAME_OVER: "GAME_OVER",
+    FINAL_VICTORY: "FINAL_VICTORY",
+  });
+
+  const MAX_LEVELS = 3;
+
   const canvas = document.getElementById("appCanvas");
   const stage = canvas.parentElement;
   const statusText = document.getElementById("statusText");
   const dimensionsText = document.getElementById("dimensionsText");
+  const hud = document.getElementById("hud");
+  const hudLevel = document.getElementById("hudLevel");
+  const hudScore = document.getElementById("hudScore");
+  const btnPause = document.getElementById("btnPause");
+  const stateOverlay = document.getElementById("stateOverlay");
+  const overlayTitle = document.getElementById("overlayTitle");
+  const overlayMessage = document.getElementById("overlayMessage");
+  const overlayActions = document.getElementById("overlayActions");
 
   const ctx = canvas.getContext("2d");
   if (!ctx) {
@@ -15,6 +34,156 @@
   let dpr = 1;
   let angle = 0;
   let targetAngle = 0;
+
+  let currentState = GameState.MAIN_MENU;
+  let level = 1;
+  let score = 0;
+
+  function createButton(label, variant, onClick) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `btn btn-${variant}`;
+    btn.textContent = label;
+    btn.addEventListener("click", onClick);
+    return btn;
+  }
+
+  function updateHud() {
+    hudLevel.textContent = `Level ${level} / ${MAX_LEVELS}`;
+    hudScore.textContent = `Score: ${score}`;
+  }
+
+  function renderOverlay(title, message, buttons) {
+    overlayTitle.textContent = title;
+    overlayMessage.textContent = message;
+    overlayActions.replaceChildren(...buttons);
+    stateOverlay.hidden = false;
+  }
+
+  function setState(nextState) {
+    currentState = nextState;
+    updateHud();
+
+    switch (currentState) {
+      case GameState.MAIN_MENU:
+        hud.hidden = true;
+        statusText.textContent = "Main Menu";
+        targetAngle = 0;
+        renderOverlay(
+          "Fresco Inclinometer",
+          "Tilt and balance through all levels to achieve victory.",
+          [createButton("Play", "primary", startNewGame)]
+        );
+        break;
+
+      case GameState.PLAYING:
+        hud.hidden = false;
+        stateOverlay.hidden = true;
+        statusText.textContent = "Playing";
+        break;
+
+      case GameState.PAUSED:
+        hud.hidden = false;
+        statusText.textContent = "Paused";
+        renderOverlay("Paused", `Level ${level} — take a breather.`, [
+          createButton("Resume", "primary", () => setState(GameState.PLAYING)),
+          createButton("Restart Level", "secondary", restartLevel),
+          createButton("Complete Level (Demo)", "secondary", completeLevel),
+          createButton("Trigger Game Over (Demo)", "secondary", () =>
+            setState(GameState.GAME_OVER)
+          ),
+          createButton("Main Menu", "secondary", () =>
+            setState(GameState.MAIN_MENU)
+          ),
+        ]);
+        break;
+
+      case GameState.LEVEL_COMPLETE:
+        hud.hidden = true;
+        statusText.textContent = "Level Completed";
+        renderOverlay(
+          `Level ${level} Completed!`,
+          `Current score: ${score}. Ready for the next challenge?`,
+          [
+            createButton("Next Level", "primary", nextLevel),
+            createButton("Main Menu", "secondary", () =>
+              setState(GameState.MAIN_MENU)
+            ),
+          ]
+        );
+        break;
+
+      case GameState.GAME_OVER:
+        hud.hidden = true;
+        statusText.textContent = "Game Over";
+        renderOverlay(
+          "Game Over",
+          `You reached Level ${level} with a score of ${score}.`,
+          [
+            createButton("Retry Level", "primary", restartLevel),
+            createButton("Main Menu", "secondary", () =>
+              setState(GameState.MAIN_MENU)
+            ),
+          ]
+        );
+        break;
+
+      case GameState.FINAL_VICTORY:
+        hud.hidden = true;
+        statusText.textContent = "Final Victory";
+        renderOverlay(
+          "Final Victory!",
+          `All ${MAX_LEVELS} levels cleared! Final score: ${score}.`,
+          [
+            createButton("Play Again", "primary", startNewGame),
+            createButton("Main Menu", "secondary", () =>
+              setState(GameState.MAIN_MENU)
+            ),
+          ]
+        );
+        break;
+    }
+  }
+
+  function startNewGame() {
+    level = 1;
+    score = 0;
+    angle = 0;
+    targetAngle = 0;
+    setState(GameState.PLAYING);
+  }
+
+  function restartLevel() {
+    angle = 0;
+    targetAngle = 0;
+    setState(GameState.PLAYING);
+  }
+
+  function completeLevel() {
+    score += level * 100;
+    if (level >= MAX_LEVELS) {
+      setState(GameState.FINAL_VICTORY);
+    } else {
+      setState(GameState.LEVEL_COMPLETE);
+    }
+  }
+
+  function nextLevel() {
+    if (level < MAX_LEVELS) {
+      level += 1;
+      restartLevel();
+    } else {
+      setState(GameState.FINAL_VICTORY);
+    }
+  }
+
+  function togglePause() {
+    if (currentState === GameState.PLAYING) {
+      setState(GameState.PAUSED);
+    } else if (currentState === GameState.PAUSED) {
+      setState(GameState.PLAYING);
+    }
+  }
 
   function resizeCanvas() {
     const rect = stage.getBoundingClientRect();
@@ -103,26 +272,47 @@
   }
 
   function animate() {
-    angle += (targetAngle - angle) * 0.12;
+    if (currentState === GameState.PLAYING) {
+      angle += (targetAngle - angle) * 0.12;
+    }
     draw();
     requestAnimationFrame(animate);
   }
 
+  btnPause.addEventListener("click", togglePause);
+
   canvas.addEventListener("pointermove", (event) => {
+    if (currentState !== GameState.PLAYING) return;
     const rect = canvas.getBoundingClientRect();
     const dx = event.clientX - rect.left - rect.width / 2;
     const dy = event.clientY - rect.top - rect.height / 2;
     targetAngle = Math.atan2(dy, dx);
-    statusText.textContent = "Interactive";
   });
 
   canvas.addEventListener("pointerleave", () => {
+    if (currentState !== GameState.PLAYING) return;
     targetAngle = 0;
-    statusText.textContent = "Ready";
+  });
+
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" || event.key.toLowerCase() === "p") {
+      togglePause();
+    } else if (event.key === "Enter" && currentState === GameState.MAIN_MENU) {
+      startNewGame();
+    }
   });
 
   window.addEventListener("resize", resizeCanvas);
 
+  // Expose minimal API for debugging or future game logic
+  window.GameApp = {
+    GameState,
+    getState: () => currentState,
+    setState,
+    completeLevel,
+  };
+
   resizeCanvas();
+  setState(GameState.MAIN_MENU);
   requestAnimationFrame(animate);
 })();

@@ -15,6 +15,22 @@
 
     <main class="canvas-stage" aria-label="Interactive canvas area">
       <canvas id="appCanvas"></canvas>
+
+      <div id="hud" class="hud" hidden>
+        <div class="hud-info">
+          <span id="hudLevel">Level 1 / 3</span>
+          <span id="hudScore">Score: 0</span>
+        </div>
+        <button id="btnPause" class="btn btn-secondary btn-sm" type="button">Pause</button>
+      </div>
+
+      <div id="stateOverlay" class="state-overlay" role="dialog" aria-live="polite">
+        <div class="overlay-card">
+          <h2 id="overlayTitle" class="overlay-title">Fresco Inclinometer</h2>
+          <p id="overlayMessage" class="overlay-message">Press Play to begin.</p>
+          <div id="overlayActions" class="overlay-actions"></div>
+        </div>
+      </div>
     </main>
 
     <footer class="app-footer">
