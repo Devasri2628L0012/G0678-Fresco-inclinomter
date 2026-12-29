@@ -1588,6 +1588,14 @@
     }
   }
 
+  function getBeamWorldSurfaceY(deck, worldX) {
+    const cx = width * (deck.nx + deck.nw / 2);
+    const cy = height * (deck.ny + deck.nh / 2) + (deck.offsetY || 0);
+    const halfH = Math.max(10, height * deck.nh) / 2;
+    const dx = worldX - cx;
+    return cy + Math.tan(physics.beamAngle) * dx - halfH / Math.cos(physics.beamAngle);
+  }
+
   function updateDebris(dt) {
     if (isBeginnerLevel()) return;
     debrisCooldown -= dt;
@@ -1604,9 +1612,42 @@
     }
 
     const deck = platforms.find((p) => p.id === "deck-center");
-    const beamCx = deck ? width * (deck.nx + deck.nw / 2) : width / 2;
-    const beamCy = deck ? height * (deck.ny + deck.nh / 2) : height * 0.56;
-    const crystalX = beamCx + Math.cos(physics.beamAngle) * physics.orbPos;
+    if (!deck) return;
+
+    const beamCx = width * (deck.nx + deck.nw / 2);
+    const beamCy = height * (deck.ny + deck.nh / 2) + (deck.offsetY || 0);
+    const beamHalfW = (width * deck.nw) / 2;
+    const beamHalfH = Math.max(10, height * deck.nh) / 2;
+
+    // World-space centers of active crystal(s)
+    const crystals = [
+      {
+        x:
+          beamCx +
+          Math.cos(physics.beamAngle) * physics.orbPos +
+          Math.sin(physics.beamAngle) * (beamHalfH + physics.orbRadius + 2),
+        y:
+          beamCy +
+          Math.sin(physics.beamAngle) * physics.orbPos -
+          Math.cos(physics.beamAngle) * (beamHalfH + physics.orbRadius + 2),
+        r: physics.orbRadius,
+      },
+    ];
+    if (level >= 3) {
+      const ox2 = -physics.orbPos * 0.65;
+      const r2 = physics.orbRadius * 0.72;
+      crystals.push({
+        x:
+          beamCx +
+          Math.cos(physics.beamAngle) * ox2 +
+          Math.sin(physics.beamAngle) * (beamHalfH + r2 + 2),
+        y:
+          beamCy +
+          Math.sin(physics.beamAngle) * ox2 -
+          Math.cos(physics.beamAngle) * (beamHalfH + r2 + 2),
+        r: r2,
+      });
+    }
 
     for (let i = debrisList.length - 1; i >= 0; i--) {
       const d = debrisList[i];
@@ -1619,14 +1660,35 @@
       d.rot += 3.5 * dt;
 
       const dx = d.nx * width;
-      if (d.y >= beamCy - 18 && d.y <= beamCy + 16) {
-        if (Math.abs(dx - crystalX) < 34) {
-          physics.orbVel += (crystalX >= dx ? 1 : -1) * 90;
+
+      // 1. Accurate circle-to-circle collision with crystal(s)
+      let hitCrystal = false;
+      for (const c of crystals) {
+        const dist = Math.hypot(dx - c.x, d.y - c.y);
+        if (dist <= c.r + d.size * 0.85) {
+          physics.orbVel += (c.x >= dx ? 1 : -1) * 95;
           stability = Math.max(0, stability - 18);
-          statusText.textContent = "Debris impact! Rebalance crystal!";
+          statusText.textContent = "Crystal hit by debris! Rebalance!";
+          hitCrystal = true;
+          break;
         }
+      }
+      if (hitCrystal) {
         debrisList.splice(i, 1);
-      } else if (d.y > height) {
+        continue;
+      }
+
+      // 2. Accurate rotated beam surface collision
+      if (Math.abs(dx - beamCx) <= beamHalfW) {
+        const surfaceY = getBeamWorldSurfaceY(deck, dx);
+        if (d.y + d.size >= surfaceY) {
+          statusText.textContent = "Debris deflected off beam";
+          debrisList.splice(i, 1);
+          continue;
+        }
+      }
+
+      if (d.y > height) {
         debrisList.splice(i, 1);
       }
     }
