@@ -263,10 +263,16 @@
       : inclinometerNodes;
   }
 
+  function getLevelTimeLimit() {
+    if (isBeginnerLevel()) return Infinity;
+    return level === 2 ? 45 : 35;
+  }
+
   function formatTimer(seconds) {
     if (isBeginnerLevel()) return "∞ Practice";
-    const mins = Math.floor(seconds / 60);
-    const secs = Math.floor(seconds % 60);
+    const remaining = Math.max(0, getLevelTimeLimit() - seconds);
+    const mins = Math.floor(remaining / 60);
+    const secs = Math.floor(remaining % 60);
     return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
   }
 
@@ -1250,13 +1256,16 @@
       );
     }
 
-    // Player tilt steering + gravity torque from the crystal's offset
+    // Player tilt steering + gravity torque from crystal + connected wing node coupling
+    const wingNodeTorque = beginner
+      ? 0
+      : (inclinometerNodes[0].angle + inclinometerNodes[2].angle) * 1.35;
     const steerTarget = Math.max(-maxTilt, Math.min(maxTilt, targetAngle));
     const springTorque = (steerTarget - physics.beamAngle) * 5.2 * sens;
     const orbTorque =
       physics.orbPos * physics.balanceSensitivity * levelScale * 1.4;
 
-    physics.beamAngularVel += (springTorque + orbTorque) * dt;
+    physics.beamAngularVel += (springTorque + orbTorque + wingNodeTorque) * dt;
     physics.beamAngularVel *= Math.pow(0.25, dt); // angular damping
     physics.beamAngle += physics.beamAngularVel * dt;
 
@@ -1264,11 +1273,21 @@
     deck.angle = physics.beamAngle;
     angle = physics.beamAngle;
 
-    // Gravity-based crystal movement along the beam slope
-    const slopeAccel = physics.gravity * Math.sin(physics.beamAngle) * levelScale;
+    // Gravity-based crystal movement along steeper routes + cosmic drift on Levels 2+
+    const driftForce = beginner
+      ? 0
+      : Math.sin(time * (1.2 + level * 0.35)) * (38 * levelScale);
+    const slopeAccel =
+      physics.gravity * Math.sin(physics.beamAngle) * levelScale + driftForce;
     physics.orbVel += slopeAccel * dt;
     physics.orbVel *= Math.pow(physics.friction, dt * 60);
     physics.orbPos += physics.orbVel * dt;
+
+    // Plaster drying countdown timer on Levels 2+
+    if (!beginner && levelTimer >= getLevelTimeLimit()) {
+      shatterCrystal("Plaster Drying Timer Expired");
+      return;
+    }
 
     // Failure triggers: tipping limit, crossing safe boundary, or falling off beam
     if (Math.abs(physics.beamAngle) >= physics.tippingLimit) {
