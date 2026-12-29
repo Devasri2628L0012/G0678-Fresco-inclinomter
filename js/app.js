@@ -722,10 +722,7 @@
           buttons: [
             createButton("Resume", "primary", () => setState(GameState.PLAYING)),
             createButton("Restart Level", "secondary", restartLevel),
-            createButton("Complete Level (Demo)", "secondary", completeLevel),
-            createButton("Trigger Game Over (Demo)", "secondary", () =>
-              setState(GameState.GAME_OVER)
-            ),
+            createButton("Settings", "secondary", openSoundSettings),
             createButton("Main Menu", "secondary", () =>
               setState(GameState.MAIN_MENU)
             ),
@@ -798,6 +795,11 @@
   }
 
   function restartLevel() {
+    pressedKeys.clear();
+    for (const p of platforms) {
+      p.angle = 0;
+      p.offsetY = 0;
+    }
     resetSwitchables();
     resetNodes();
     resetPhysics();
