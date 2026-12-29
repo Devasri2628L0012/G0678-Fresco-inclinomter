@@ -81,6 +81,8 @@
   let score = 0;
   let levelTimer = 0;
   let stability = 100;
+  let adjustmentsMade = 0;
+  let lastLevelReport = null;
 
   // Deterministic starfield (normalized 0..1 coordinates)
   const stars = Array.from({ length: 90 }, (_, i) => ({
@@ -232,6 +234,7 @@
     physics.balanceProgress = 0;
     levelTimer = 0;
     stability = 100;
+    adjustmentsMade = 0;
     crystalShards = [];
     crystalBroken = false;
     failureReason = "";
@@ -596,13 +599,17 @@
         });
         break;
 
-      case GameState.LEVEL_COMPLETE:
+      case GameState.LEVEL_COMPLETE: {
         hud.hidden = true;
         statusText.textContent = "Level Completed";
+        const r = lastLevelReport;
+        const msg = r
+          ? `Grade ${r.grade} • +${r.total} pts (Balance ${r.balancePts}, Time ${r.timePts}, Stability ${r.stabilityPts}, Adjust ${r.adjustPts})`
+          : `Current score: ${score}. Prepare for the next chamber.`;
         renderOverlay({
-          eyebrow: "Equilibrium Achieved",
+          eyebrow: r ? `Performance Grade: ${r.grade}` : "Equilibrium Achieved",
           title: `Level ${level} Completed`,
-          message: `Current score: ${score}. Prepare for the next chamber.`,
+          message: msg,
           buttons: [
             createButton("Next Level", "primary", nextLevel),
             createButton("Main Menu", "secondary", () =>
@@ -611,6 +618,7 @@
           ],
         });
         break;
+      }
 
       case GameState.GAME_OVER:
         hud.hidden = true;
@@ -662,8 +670,31 @@
     setState(GameState.PLAYING);
   }
 
+  function calculateLevelReport() {
+    const accuracyRatio = Math.max(
+      0,
+      1 - Math.abs(physics.beamAngle) / physics.tippingLimit
+    );
+    const balancePts = Math.round(accuracyRatio * 300);
+
+    const limit = getLevelTimeLimit();
+    const timeBonusRatio = Number.isFinite(limit)
+      ? Math.max(0, (limit - levelTimer) / limit)
+      : 0.7;
+    const timePts = Math.round(timeBonusRatio * 250);
+
+    const stabilityPts = Math.round((stability / 100) * 300);
+    const adjustPts = Math.min(150, adjustmentsMade * 15);
+    const total = balancePts + timePts + stabilityPts + adjustPts;
+    const grade =
+      total >= 850 ? "S" : total >= 700 ? "A" : total >= 500 ? "B" : "C";
+
+    return { balancePts, timePts, stabilityPts, adjustPts, total, grade };
+  }
+
   function completeLevel() {
-    score += level * 100;
+    lastLevelReport = calculateLevelReport();
+    score += lastLevelReport.total;
     if (!progress.completedLevels.includes(level)) {
       progress.completedLevels.push(level);
     }
@@ -1806,6 +1837,7 @@
 
   window.addEventListener("pointerup", () => {
     if (activeDragNode) {
+      adjustmentsMade += 1;
       activeDragNode = null;
       canvas.style.cursor = hoveredNode ? "grab" : "default";
     }
