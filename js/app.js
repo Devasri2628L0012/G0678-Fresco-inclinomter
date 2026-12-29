@@ -1102,6 +1102,28 @@
       ctx.stroke();
     }
 
+    // Draw shifting bronze counterweight beneath central beam (Levels 2+)
+    if (!isBeginnerLevel()) {
+      const weightSpan = beamW * 0.34;
+      const weightX = Math.sin(time * (0.9 + level * 0.2)) * weightSpan;
+      const weightY = beamH / 2 + 8;
+
+      ctx.save();
+      ctx.strokeStyle = "rgba(212, 175, 55, 0.45)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-weightSpan, weightY);
+      ctx.lineTo(weightSpan, weightY);
+      ctx.stroke();
+
+      ctx.fillStyle = "#b45309";
+      ctx.strokeStyle = "#f2d57e";
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(weightX - 10, weightY - 6, 20, 12);
+      ctx.strokeRect(weightX - 10, weightY - 6, 20, 12);
+      ctx.restore();
+    }
+
     if (!crystalBroken) {
       const ox = physics.orbPos;
       const oy = -beamH / 2 - physics.orbRadius - 2;
@@ -1256,16 +1278,38 @@
       );
     }
 
-    // Player tilt steering + gravity torque from crystal + connected wing node coupling
+    // Connected wing node coupling + shifting weight + alternating slope (Levels 2+)
     const wingNodeTorque = beginner
       ? 0
       : (inclinometerNodes[0].angle + inclinometerNodes[2].angle) * 1.35;
+    const shiftingWeightTorque = beginner
+      ? 0
+      : Math.sin(time * (0.9 + level * 0.2)) * (0.55 * levelScale);
+    const alternatingSlopeTorque = beginner
+      ? 0
+      : Math.cos(time * (0.55 + level * 0.15)) * (0.35 * levelScale);
+
+    // Subtle moving scaffold sections (Levels 2+)
+    if (!beginner) {
+      const leftBase = platforms.find((p) => p.id === "base-left");
+      const rightBase = platforms.find((p) => p.id === "base-right");
+      const bob = Math.sin(time * (1.1 + level * 0.2)) * 10;
+      if (leftBase) leftBase.offsetY = bob;
+      if (rightBase) rightBase.offsetY = -bob;
+    }
+
     const steerTarget = Math.max(-maxTilt, Math.min(maxTilt, targetAngle));
     const springTorque = (steerTarget - physics.beamAngle) * 5.2 * sens;
     const orbTorque =
       physics.orbPos * physics.balanceSensitivity * levelScale * 1.4;
 
-    physics.beamAngularVel += (springTorque + orbTorque + wingNodeTorque) * dt;
+    physics.beamAngularVel +=
+      (springTorque +
+        orbTorque +
+        wingNodeTorque +
+        shiftingWeightTorque +
+        alternatingSlopeTorque) *
+      dt;
     physics.beamAngularVel *= Math.pow(0.25, dt); // angular damping
     physics.beamAngle += physics.beamAngularVel * dt;
 
