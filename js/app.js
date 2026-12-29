@@ -189,18 +189,115 @@
         return {
           music: Boolean(saved.music),
           sfx: Boolean(saved.sfx),
-          volume: Number.isFinite(saved.volume)
-            ? Math.min(100, Math.max(0, saved.volume))
+          musicVolume: Number.isFinite(saved.musicVolume)
+            ? Math.min(100, Math.max(0, saved.musicVolume))
+            : 55,
+          sfxVolume: Number.isFinite(saved.sfxVolume)
+            ? Math.min(100, Math.max(0, saved.sfxVolume))
             : 75,
         };
       }
     } catch {
       // Ignore storage errors and use defaults
     }
-    return { music: true, sfx: true, volume: 75 };
+    return { music: true, sfx: true, musicVolume: 55, sfxVolume: 75 };
+  }
+
+  // Lightweight Web Audio API synthesizer (zero external audio files)
+  const audio = {
+    ctx: null,
+    musicGain: null,
+    sfxGain: null,
+    musicTimer: null,
+    lastMoveSound: 0,
+    lastWarnSound: 0,
+  };
+
+  function ensureAudio() {
+    if (audio.ctx) {
+      if (audio.ctx.state === "suspended") audio.ctx.resume().catch(() => {});
+      return true;
+    }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return false;
+    audio.ctx = new AC();
+    audio.musicGain = audio.ctx.createGain();
+    audio.sfxGain = audio.ctx.createGain();
+    audio.musicGain.connect(audio.ctx.destination);
+    audio.sfxGain.connect(audio.ctx.destination);
+    updateAudioGains();
+    startBackgroundMusic();
+    return true;
+  }
+
+  function updateAudioGains() {
+    if (!audio.ctx) return;
+    audio.musicGain.gain.value = soundSettings.music
+      ? (soundSettings.musicVolume / 100) * 0.16
+      : 0;
+    audio.sfxGain.gain.value = soundSettings.sfx
+      ? (soundSettings.sfxVolume / 100) * 0.25
+      : 0;
+  }
+
+  function playTone(freq, duration, type = "sine", dest = "sfx", startOffset = 0, vol = 0.4) {
+    if (!audio.ctx) return;
+    const now = audio.ctx.currentTime + startOffset;
+    const osc = audio.ctx.createOscillator();
+    const gain = audio.ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(vol, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain);
+    gain.connect(dest === "music" ? audio.musicGain : audio.sfxGain);
+    osc.start(now);
+    osc.stop(now + duration + 0.03);
+  }
+
+  function startBackgroundMusic() {
+    if (audio.musicTimer) return;
+    // Soft Renaissance Dorian ambient arpeggio (D4, F4, A4, C5, E5)
+    const notes = [293.66, 349.23, 440.0, 523.25, 440.0, 392.0, 329.63, 293.66];
+    let step = 0;
+    audio.musicTimer = setInterval(() => {
+      if (!audio.ctx || !soundSettings.music) return;
+      playTone(notes[step % notes.length], 1.1, "triangle", "music", 0, 0.35);
+      step += 1;
+    }, 900);
+  }
+
+  function playAdjustSfx() {
+    if (!ensureAudio() || !soundSettings.sfx) return;
+    playTone(520, 0.07, "square", "sfx", 0, 0.14);
+  }
+
+  function playCrystalMoveSfx() {
+    const now = performance.now();
+    if (now - audio.lastMoveSound < 240) return;
+    if (!ensureAudio() || !soundSettings.sfx) return;
+    audio.lastMoveSound = now;
+    playTone(880 + Math.abs(physics.orbVel) * 2, 0.09, "sine", "sfx", 0, 0.1);
+  }
+
+  function playWarningSfx() {
+    const now = performance.now();
+    if (now - audio.lastWarnSound < 700) return;
+    if (!ensureAudio() || !soundSettings.sfx) return;
+    audio.lastWarnSound = now;
+    playTone(240, 0.14, "sawtooth", "sfx", 0, 0.18);
+  }
+
+  function playLevelCompleteSfx() {
+    if (!ensureAudio() || !soundSettings.sfx) return;
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+      playTone(f, 0.38, "triangle", "sfx", i * 0.11, 0.32);
+    });
   }
 
   function saveSoundSettings() {
+    updateAudioGains();
     try {
       localStorage.setItem(SOUND_STORAGE_KEY, JSON.stringify(soundSettings));
     } catch {
@@ -409,7 +506,7 @@
     volumeRow.className = "setting-row";
     const volLabel = document.createElement("span");
     volLabel.className = "setting-label";
-    volLabel.textContent = "Master Volume";
+    volLabel.textContent = "Music Volume";
 
     const volWrap = document.createElement("div");
     volWrap.className = "volume-control";
@@ -417,21 +514,49 @@
     slider.type = "range";
     slider.min = "0";
     slider.max = "100";
-    slider.value = String(soundSettings.volume);
-    slider.setAttribute("aria-label", "Master Volume");
+    slider.value = String(soundSettings.musicVolume);
+    slider.setAttribute("aria-label", "Music Volume");
 
     const volValue = document.createElement("span");
     volValue.className = "volume-value";
-    volValue.textContent = `${soundSettings.volume}%`;
+    volValue.textContent = `${soundSettings.musicVolume}%`;
 
     slider.addEventListener("input", () => {
-      soundSettings.volume = Number(slider.value);
-      volValue.textContent = `${soundSettings.volume}%`;
+      soundSettings.musicVolume = Number(slider.value);
+      volValue.textContent = `${soundSettings.musicVolume}%`;
       saveSoundSettings();
     });
 
     volWrap.append(slider, volValue);
     volumeRow.append(volLabel, volWrap);
+
+    const sfxVolRow = document.createElement("div");
+    sfxVolRow.className = "setting-row";
+    const sfxVolLabel = document.createElement("span");
+    sfxVolLabel.className = "setting-label";
+    sfxVolLabel.textContent = "SFX Volume";
+
+    const sfxVolWrap = document.createElement("div");
+    sfxVolWrap.className = "volume-control";
+    const sfxVolSlider = document.createElement("input");
+    sfxVolSlider.type = "range";
+    sfxVolSlider.min = "0";
+    sfxVolSlider.max = "100";
+    sfxVolSlider.value = String(soundSettings.sfxVolume);
+    sfxVolSlider.setAttribute("aria-label", "SFX Volume");
+
+    const sfxVolValue = document.createElement("span");
+    sfxVolValue.className = "volume-value";
+    sfxVolValue.textContent = `${soundSettings.sfxVolume}%`;
+
+    sfxVolSlider.addEventListener("input", () => {
+      soundSettings.sfxVolume = Number(sfxVolSlider.value);
+      sfxVolValue.textContent = `${soundSettings.sfxVolume}%`;
+      saveSoundSettings();
+    });
+
+    sfxVolWrap.append(sfxVolSlider, sfxVolValue);
+    sfxVolRow.append(sfxVolLabel, sfxVolWrap);
 
     const sensRow = document.createElement("div");
     sensRow.className = "setting-row";
@@ -462,7 +587,7 @@
     sensWrap.append(sensSlider, sensValue);
     sensRow.append(sensLabel, sensWrap);
 
-    container.append(musicRow, sfxRow, volumeRow, sensRow);
+    container.append(musicRow, sfxRow, volumeRow, sfxVolRow, sensRow);
 
     renderOverlay({
       eyebrow: "Acoustics & Controls",
@@ -693,6 +818,7 @@
   }
 
   function completeLevel() {
+    playLevelCompleteSfx();
     lastLevelReport = calculateLevelReport();
     score += lastLevelReport.total;
     if (!progress.completedLevels.includes(level)) {
@@ -1503,7 +1629,15 @@
       return;
     }
 
+    // Crystal movement shimmer sound
+    if (Math.abs(physics.orbVel) > 65) {
+      playCrystalMoveSfx();
+    }
+
     // Failure triggers: tipping limit, crossing safe boundary, or falling off beam
+    if (Math.abs(physics.beamAngle) >= physics.warningAngle) {
+      playWarningSfx();
+    }
     if (Math.abs(physics.beamAngle) >= physics.tippingLimit) {
       shatterCrystal("Beam Tipped Past Limit");
       return;
@@ -1838,6 +1972,7 @@
   window.addEventListener("pointerup", () => {
     if (activeDragNode) {
       adjustmentsMade += 1;
+      playAdjustSfx();
       activeDragNode = null;
       canvas.style.cursor = hoveredNode ? "grab" : "default";
     }
