@@ -40,19 +40,25 @@
   let time = 0;
   let lastTimestamp = 0;
 
+  // Fragile crystal shatter particles
+  let crystalShards = [];
+  let crystalBroken = false;
+  let failureReason = "";
+
   // Lightweight balance & beam physics
   const physics = {
     gravity: 680, // px/s² along slope
-    balanceSensitivity: 0.0011, // beam torque sensitivity to orb offset
+    balanceSensitivity: 0.0011, // beam torque sensitivity to crystal offset
     playerSensitivity: 0.48, // max player tilt input (radians)
     friction: 0.985, // velocity damping per frame
     warningAngle: (22 * Math.PI) / 180,
     tippingLimit: (34 * Math.PI) / 180,
+    safeBoundaryRatio: 0.4, // fraction of beam width from center before failure
     beamAngle: 0,
     beamAngularVel: 0,
     orbPos: 0, // px offset from beam center
     orbVel: 0, // px/s along beam
-    orbRadius: 11,
+    orbRadius: 13,
     balanceProgress: 0, // 0..1 to complete level
   };
 
@@ -152,8 +158,41 @@
     physics.orbPos = (Math.random() > 0.5 ? 1 : -1) * 18;
     physics.orbVel = 0;
     physics.balanceProgress = 0;
+    crystalShards = [];
+    crystalBroken = false;
+    failureReason = "";
     angle = 0;
     targetAngle = 0;
+  }
+
+  function shatterCrystal(reason) {
+    if (crystalBroken) return;
+    crystalBroken = true;
+    failureReason = reason;
+
+    const deck = platforms.find((p) => p.id === "deck-center");
+    const cx = deck ? width * (deck.nx + deck.nw / 2) : width / 2;
+    const cy = deck ? height * (deck.ny + deck.nh / 2) + (deck.offsetY || 0) : height * 0.56;
+    const worldX = cx + Math.cos(physics.beamAngle) * physics.orbPos;
+    const worldY = cy + Math.sin(physics.beamAngle) * physics.orbPos - 14;
+
+    crystalShards = Array.from({ length: 14 }, (_, i) => {
+      const a = (i / 14) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
+      const speed = 70 + Math.random() * 140;
+      return {
+        x: worldX,
+        y: worldY,
+        vx: Math.cos(a) * speed,
+        vy: Math.sin(a) * speed - 60,
+        size: 4 + Math.random() * 5,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 8,
+        alpha: 1,
+        color: i % 2 === 0 ? "#a5f3fc" : "#f2d57e",
+      };
+    });
+
+    setState(GameState.GAME_OVER);
   }
 
   function syncNodeToPlatform(node) {
@@ -379,11 +418,11 @@
 
       case GameState.GAME_OVER:
         hud.hidden = true;
-        statusText.textContent = "Game Over";
+        statusText.textContent = "Crystal Shattered";
         renderOverlay({
-          eyebrow: "Alignment Lost",
+          eyebrow: failureReason || "Alignment Lost",
           title: "Game Over",
-          message: `You reached Level ${level} with a score of ${score}.`,
+          message: `The fragile crystal was lost on Level ${level}. Score: ${score}.`,
           buttons: [
             createButton("Retry Level", "primary", restartLevel),
             createButton("Main Menu", "secondary", () =>
@@ -918,8 +957,10 @@
     const beamH = Math.max(10, height * deck.nh);
     const cx = width * (deck.nx + deck.nw / 2);
     const cy = height * (deck.ny + deck.nh / 2) + (deck.offsetY || 0);
+    const safeBoundary = beamW * physics.safeBoundaryRatio;
     const absAngle = Math.abs(physics.beamAngle);
-    const isDanger = absAngle >= physics.warningAngle;
+    const nearEdge = Math.abs(physics.orbPos) >= safeBoundary * 0.78;
+    const isDanger = absAngle >= physics.warningAngle || nearEdge;
 
     ctx.save();
     ctx.translate(cx, cy);
@@ -927,60 +968,124 @@
 
     // Safe equilibrium zone in the center of the beam
     const zoneW = beamW * 0.22;
-    ctx.fillStyle = "rgba(56, 189, 248, 0.18)";
+    ctx.fillStyle = "rgba(56, 189, 248, 0.22)";
     ctx.fillRect(-zoneW / 2, -beamH / 2 - 4, zoneW, 4);
 
-    // Orb position on top of the beam
-    const ox = physics.orbPos;
-    const oy = -beamH / 2 - physics.orbRadius;
-
-    // Balance progress halo
-    if (physics.balanceProgress > 0) {
+    // Safe boundary brackets on the beam
+    ctx.strokeStyle = isDanger ? "#f87171" : "rgba(242, 213, 126, 0.85)";
+    ctx.lineWidth = 2;
+    for (const side of [-1, 1]) {
+      const bx = side * safeBoundary;
       ctx.beginPath();
-      ctx.arc(
-        ox,
-        oy,
-        physics.orbRadius + 7,
-        -Math.PI / 2,
-        -Math.PI / 2 + physics.balanceProgress * Math.PI * 2
-      );
-      ctx.strokeStyle = "#38bdf8";
-      ctx.lineWidth = 3;
+      ctx.moveTo(bx, -beamH / 2 - 16);
+      ctx.lineTo(bx, -beamH / 2 + 2);
       ctx.stroke();
     }
 
-    // Glowing orb
-    const orbGrad = ctx.createRadialGradient(
-      ox - 3,
-      oy - 3,
-      2,
-      ox,
-      oy,
-      physics.orbRadius
-    );
-    orbGrad.addColorStop(0, "#fff7d6");
-    orbGrad.addColorStop(0.55, isDanger ? "#f87171" : "#f2d57e");
-    orbGrad.addColorStop(1, isDanger ? "#991b1b" : "#8b6914");
+    if (!crystalBroken) {
+      const ox = physics.orbPos;
+      const oy = -beamH / 2 - physics.orbRadius - 2;
 
-    ctx.fillStyle = orbGrad;
-    ctx.beginPath();
-    ctx.arc(ox, oy, physics.orbRadius, 0, Math.PI * 2);
-    ctx.fill();
+      // Balance progress halo
+      if (physics.balanceProgress > 0) {
+        ctx.beginPath();
+        ctx.arc(
+          ox,
+          oy,
+          physics.orbRadius + 7,
+          -Math.PI / 2,
+          -Math.PI / 2 + physics.balanceProgress * Math.PI * 2
+        );
+        ctx.strokeStyle = "#38bdf8";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
 
-    ctx.strokeStyle = isDanger ? "#fecaca" : "#38bdf8";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
+      // Fragile faceted crystal payload
+      const r = physics.orbRadius;
+      ctx.save();
+      ctx.translate(ox, oy);
+
+      // Glow aura
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 5, 0, Math.PI * 2);
+      ctx.fillStyle = isDanger
+        ? "rgba(248, 113, 113, 0.24)"
+        : "rgba(56, 189, 248, 0.2)";
+      ctx.fill();
+
+      // Diamond outer silhouette
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.25);
+      ctx.lineTo(r * 0.9, -r * 0.15);
+      ctx.lineTo(0, r * 1.15);
+      ctx.lineTo(-r * 0.9, -r * 0.15);
+      ctx.closePath();
+
+      const crystalGrad = ctx.createLinearGradient(-r, -r, r, r);
+      crystalGrad.addColorStop(0, isDanger ? "#fecaca" : "#e0f2fe");
+      crystalGrad.addColorStop(0.5, isDanger ? "#ef4444" : "#38bdf8");
+      crystalGrad.addColorStop(1, isDanger ? "#7f1d1d" : "#0e7490");
+      ctx.fillStyle = crystalGrad;
+      ctx.fill();
+
+      ctx.strokeStyle = isDanger ? "#fee2e2" : "#f2d57e";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Inner crystal facet line
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.25);
+      ctx.lineTo(0, r * 1.15);
+      ctx.moveTo(-r * 0.9, -r * 0.15);
+      ctx.lineTo(r * 0.9, -r * 0.15);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+    }
+
     ctx.restore();
+
+    // Draw crystal shatter shards if broken
+    for (const shard of crystalShards) {
+      if (shard.alpha <= 0) continue;
+      ctx.save();
+      ctx.translate(shard.x, shard.y);
+      ctx.rotate(shard.rot);
+      ctx.globalAlpha = shard.alpha;
+      ctx.fillStyle = shard.color;
+      ctx.beginPath();
+      ctx.moveTo(0, -shard.size);
+      ctx.lineTo(shard.size * 0.7, 0);
+      ctx.lineTo(0, shard.size);
+      ctx.lineTo(-shard.size * 0.7, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function updateShards(dt) {
+    for (const shard of crystalShards) {
+      shard.vy += 420 * dt;
+      shard.x += shard.vx * dt;
+      shard.y += shard.vy * dt;
+      shard.rot += shard.vrot * dt;
+      shard.alpha = Math.max(0, shard.alpha - dt * 0.85);
+    }
   }
 
   function updatePhysics(dt) {
     const deck = platforms.find((p) => p.id === "deck-center");
     if (!deck) return;
 
-    const beamHalfW = (width * deck.nw) / 2;
+    const beamW = width * deck.nw;
+    const beamHalfW = beamW / 2;
+    const safeBoundary = beamW * physics.safeBoundaryRatio;
     const levelScale = 1 + (level - 1) * 0.25;
 
-    // Player tilt steering + gravity torque from the orb's offset
+    // Player tilt steering + gravity torque from the crystal's offset
     const steerTarget = Math.max(
       -physics.playerSensitivity,
       Math.min(physics.playerSensitivity, targetAngle)
@@ -997,22 +1102,27 @@
     deck.angle = physics.beamAngle;
     angle = physics.beamAngle;
 
-    // Gravity-based orb rolling along the beam slope
+    // Gravity-based crystal movement along the beam slope
     const slopeAccel = physics.gravity * Math.sin(physics.beamAngle) * levelScale;
     physics.orbVel += slopeAccel * dt;
     physics.orbVel *= Math.pow(physics.friction, dt * 60);
     physics.orbPos += physics.orbVel * dt;
 
-    // Tipping limits: hard angle limit or orb falls off beam
-    if (
-      Math.abs(physics.beamAngle) >= physics.tippingLimit ||
-      Math.abs(physics.orbPos) > beamHalfW
-    ) {
-      setState(GameState.GAME_OVER);
+    // Failure triggers: tipping limit, crossing safe boundary, or falling off beam
+    if (Math.abs(physics.beamAngle) >= physics.tippingLimit) {
+      shatterCrystal("Beam Tipped Past Limit");
+      return;
+    }
+    if (Math.abs(physics.orbPos) > safeBoundary) {
+      shatterCrystal("Crystal Crossed Safe Boundary");
+      return;
+    }
+    if (Math.abs(physics.orbPos) > beamHalfW) {
+      shatterCrystal("Crystal Fell Off Beam");
       return;
     }
 
-    // Balance progress when orb stays within the center equilibrium zone
+    // Balance progress when crystal stays within the center equilibrium zone
     if (Math.abs(physics.orbPos) <= beamHalfW * 0.22) {
       physics.balanceProgress = Math.min(1, physics.balanceProgress + dt * 0.35);
       if (physics.balanceProgress >= 1) {
@@ -1042,6 +1152,8 @@
 
     if (currentState === GameState.PLAYING) {
       updatePhysics(dt);
+    } else if (crystalShards.length > 0) {
+      updateShards(dt);
     }
     draw();
     requestAnimationFrame(animate);
