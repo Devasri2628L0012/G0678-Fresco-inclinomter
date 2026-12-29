@@ -22,6 +22,13 @@
   const hud = document.getElementById("hud");
   const hudLevel = document.getElementById("hudLevel");
   const hudScore = document.getElementById("hudScore");
+  const hudTimer = document.getElementById("hudTimer");
+  const hudCrystalPos = document.getElementById("hudCrystalPos");
+  const hudBalancePin = document.getElementById("hudBalancePin");
+  const hudPlasterText = document.getElementById("hudPlasterText");
+  const hudPlasterBar = document.getElementById("hudPlasterBar");
+  const hudStabilityText = document.getElementById("hudStabilityText");
+  const hudStabilityBar = document.getElementById("hudStabilityBar");
   const btnPause = document.getElementById("btnPause");
   const stateOverlay = document.getElementById("stateOverlay");
   const overlayEyebrow = document.getElementById("overlayEyebrow");
@@ -69,6 +76,8 @@
   let currentState = GameState.MAIN_MENU;
   let level = 1;
   let score = 0;
+  let levelTimer = 0;
+  let stability = 100;
 
   // Deterministic starfield (normalized 0..1 coordinates)
   const stars = Array.from({ length: 90 }, (_, i) => ({
@@ -189,6 +198,8 @@
     physics.orbPos = (Math.random() > 0.5 ? 1 : -1) * 18;
     physics.orbVel = 0;
     physics.balanceProgress = 0;
+    levelTimer = 0;
+    stability = 100;
     crystalShards = [];
     crystalBroken = false;
     failureReason = "";
@@ -242,9 +253,37 @@
     return btn;
   }
 
+  function formatTimer(seconds) {
+    const mins = Math.floor(seconds / 60);
+    const secs = Math.floor(seconds % 60);
+    return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+
   function updateHud() {
-    hudLevel.textContent = `Level ${level} / ${MAX_LEVELS}`;
+    hudLevel.textContent = `${level} / ${MAX_LEVELS}`;
     hudScore.textContent = `Score: ${score}`;
+    hudTimer.textContent = formatTimer(levelTimer);
+
+    const roundedPos = Math.round(physics.orbPos);
+    hudCrystalPos.textContent = `${roundedPos > 0 ? "+" : ""}${roundedPos}px`;
+
+    const balanceNorm = Math.max(
+      -1,
+      Math.min(1, physics.beamAngle / physics.tippingLimit)
+    );
+    hudBalancePin.style.left = `${50 + balanceNorm * 48}%`;
+    hudBalancePin.style.background =
+      Math.abs(physics.beamAngle) >= physics.warningAngle ? "#f87171" : "#38bdf8";
+
+    const plasterPct = Math.round(physics.balanceProgress * 100);
+    hudPlasterText.textContent = `${plasterPct}%`;
+    hudPlasterBar.style.width = `${plasterPct}%`;
+
+    const stabPct = Math.round(stability);
+    hudStabilityText.textContent = `${stabPct}%`;
+    hudStabilityBar.style.width = `${stabPct}%`;
+    hudStabilityBar.style.background =
+      stabPct > 55 ? "#34d399" : stabPct > 25 ? "#fbbf24" : "#f87171";
   }
 
   function renderOverlay({ eyebrow, title, message, body = null, buttons }) {
@@ -1200,6 +1239,24 @@
       shatterCrystal("Crystal Fell Off Beam");
       return;
     }
+
+    // Update timer & remaining stability
+    levelTimer += dt;
+    const dangerRatio = Math.max(
+      Math.abs(physics.beamAngle) / physics.tippingLimit,
+      Math.abs(physics.orbPos) / safeBoundary
+    );
+    if (dangerRatio > 0.6) {
+      stability = Math.max(0, stability - (dangerRatio - 0.6) * 45 * dt);
+    } else {
+      stability = Math.min(100, stability + 6 * dt);
+    }
+    if (stability <= 0) {
+      shatterCrystal("Structure Lost Stability");
+      return;
+    }
+
+    updateHud();
 
     // Balance progress when crystal stays within the center equilibrium zone
     if (Math.abs(physics.orbPos) <= beamHalfW * 0.22) {

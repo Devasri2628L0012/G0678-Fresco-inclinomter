@@ -17,9 +17,39 @@
       <canvas id="appCanvas"></canvas>
 
       <div id="hud" class="hud" hidden>
-        <div class="hud-info">
-          <span id="hudLevel">Level 1 / 3</span>
-          <span id="hudScore">Score: 0</span>
+        <div class="hud-stats">
+          <div class="hud-chip">
+            <span class="hud-label">Level</span>
+            <span id="hudLevel" class="hud-value">1 / 3</span>
+          </div>
+          <div class="hud-chip">
+            <span class="hud-label">Timer</span>
+            <span id="hudTimer" class="hud-value">00:00</span>
+          </div>
+          <div class="hud-chip">
+            <span class="hud-label">Crystal</span>
+            <span id="hudCrystalPos" class="hud-value">0px</span>
+          </div>
+          <div class="hud-chip hud-meter">
+            <span class="hud-label">Balance</span>
+            <div class="meter-track balance-track">
+              <div class="meter-center"></div>
+              <div id="hudBalancePin" class="balance-pin"></div>
+            </div>
+          </div>
+          <div class="hud-chip hud-meter">
+            <span class="hud-label">Plaster <strong id="hudPlasterText">0%</strong></span>
+            <div class="meter-track">
+              <div id="hudPlasterBar" class="meter-fill plaster-fill"></div>
+            </div>
+          </div>
+          <div class="hud-chip hud-meter">
+            <span class="hud-label">Stability <strong id="hudStabilityText">100%</strong></span>
+            <div class="meter-track">
+              <div id="hudStabilityBar" class="meter-fill stability-fill"></div>
+            </div>
+          </div>
+          <span id="hudScore" class="hud-score" hidden>Score: 0</span>
         </div>
         <button id="btnPause" class="btn btn-secondary btn-sm" type="button">Pause</button>
       </div>
