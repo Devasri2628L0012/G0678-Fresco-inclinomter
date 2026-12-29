@@ -877,6 +877,28 @@
   function drawInclinometerNodes() {
     const r = Math.max(20, Math.min(width, height) * 0.036);
 
+    // Multi-node network cross-links (Level 3)
+    if (level >= 3) {
+      const [n1, n2, n3] = inclinometerNodes;
+      const links = [
+        [n1, n2],
+        [n2, n3],
+        [n1, n3],
+      ];
+      ctx.save();
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.28)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 6]);
+      for (const [a, b] of links) {
+        ctx.beginPath();
+        ctx.moveTo(width * a.nx, height * a.ny);
+        ctx.lineTo(width * b.nx, height * b.ny);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
     for (const node of getActiveNodes()) {
       const nx = width * node.nx;
       const ny = height * node.ny;
@@ -1365,14 +1387,38 @@
 
     updateHud();
 
-    // Balance progress when crystal stays within the center equilibrium zone
-    if (Math.abs(physics.orbPos) <= beamHalfW * 0.22) {
-      physics.balanceProgress = Math.min(1, physics.balanceProgress + dt * 0.35);
+    // Balance progress & simultaneous balance zones (Level 3)
+    const centerBalanced = Math.abs(physics.orbPos) <= beamHalfW * 0.22;
+    const wingsBalanced =
+      level < 3 ||
+      (Math.abs(inclinometerNodes[0].angle) <= (12 * Math.PI) / 180 &&
+        Math.abs(inclinometerNodes[2].angle) <= (12 * Math.PI) / 180);
+
+    // Temporary platform instability pulses on Level 3
+    if (level >= 3) {
+      const isUnstable = Math.sin(time * 2.2) > 0.78;
+      if (isUnstable) {
+        physics.beamAngularVel += (Math.random() - 0.5) * 0.8 * dt;
+        statusText.textContent = "Warning: Temporary Platform Instability!";
+      }
+    }
+
+    const dryGainRate = level >= 3 ? 0.5 : 0.35;
+    const dryLossRate = level >= 3 ? 0.25 : 0.15;
+
+    if (centerBalanced && wingsBalanced) {
+      physics.balanceProgress = Math.min(
+        1,
+        physics.balanceProgress + dt * dryGainRate
+      );
       if (physics.balanceProgress >= 1) {
         completeLevel();
       }
     } else {
-      physics.balanceProgress = Math.max(0, physics.balanceProgress - dt * 0.15);
+      physics.balanceProgress = Math.max(
+        0,
+        physics.balanceProgress - dt * dryLossRate
+      );
     }
   }
 
