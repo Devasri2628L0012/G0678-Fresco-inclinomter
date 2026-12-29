@@ -885,11 +885,21 @@
     draw();
   }
 
+  // Visually distinct theme palette for each of the 5 levels
+  const LEVEL_THEMES = {
+    1: { skyTop: "#050711", skyMid: "#0d1228", skyBot: "#181426", nebA: "rgba(56, 189, 248, 0.14)", nebB: "rgba(212, 175, 55, 0.12)", planetX: 0.8 },
+    2: { skyTop: "#0c0805", skyMid: "#1e1610", skyBot: "#241712", nebA: "rgba(245, 158, 11, 0.16)", nebB: "rgba(180, 83, 9, 0.12)", planetX: 0.22 },
+    3: { skyTop: "#04110f", skyMid: "#0b2421", skyBot: "#102124", nebA: "rgba(16, 185, 129, 0.16)", nebB: "rgba(56, 189, 248, 0.12)", planetX: 0.78 },
+    4: { skyTop: "#14060a", skyMid: "#290c14", skyBot: "#211018", nebA: "rgba(239, 68, 68, 0.16)", nebB: "rgba(212, 175, 55, 0.14)", planetX: 0.2 },
+    5: { skyTop: "#0a0516", skyMid: "#1b0d33", skyBot: "#161129", nebA: "rgba(168, 85, 247, 0.18)", nebB: "rgba(242, 213, 126, 0.16)", planetX: 0.5 },
+  };
+
   function drawSpaceBackground() {
+    const theme = LEVEL_THEMES[level] || LEVEL_THEMES[1];
     const sky = ctx.createLinearGradient(0, 0, 0, height);
-    sky.addColorStop(0, "#050711");
-    sky.addColorStop(0.5, "#0d1228");
-    sky.addColorStop(1, "#181426");
+    sky.addColorStop(0, theme.skyTop);
+    sky.addColorStop(0.5, theme.skyMid);
+    sky.addColorStop(1, theme.skyBot);
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, width, height);
 
@@ -902,8 +912,8 @@
       height * 0.22,
       Math.max(width, height) * 0.42
     );
-    nebulaA.addColorStop(0, "rgba(56, 189, 248, 0.14)");
-    nebulaA.addColorStop(0.6, "rgba(67, 56, 202, 0.06)");
+    nebulaA.addColorStop(0, theme.nebA);
+    nebulaA.addColorStop(0.6, "rgba(67, 56, 202, 0.05)");
     nebulaA.addColorStop(1, "rgba(0, 0, 0, 0)");
     ctx.fillStyle = nebulaA;
     ctx.fillRect(0, 0, width, height);
@@ -916,8 +926,8 @@
       height * 0.28,
       Math.max(width, height) * 0.36
     );
-    nebulaB.addColorStop(0, "rgba(212, 175, 55, 0.12)");
-    nebulaB.addColorStop(0.65, "rgba(124, 58, 237, 0.06)");
+    nebulaB.addColorStop(0, theme.nebB);
+    nebulaB.addColorStop(0.65, "rgba(124, 58, 237, 0.05)");
     nebulaB.addColorStop(1, "rgba(0, 0, 0, 0)");
     ctx.fillStyle = nebulaB;
     ctx.fillRect(0, 0, width, height);
@@ -934,7 +944,7 @@
     ctx.globalAlpha = 1;
 
     // Distant ringed planet visible through the dome sky
-    const px = width * 0.8;
+    const px = width * theme.planetX;
     const py = height * 0.2;
     const pr = Math.min(width, height) * 0.055;
     ctx.save();
