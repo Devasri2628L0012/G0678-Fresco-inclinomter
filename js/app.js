@@ -52,10 +52,12 @@
   let time = 0;
   let lastTimestamp = 0;
 
-  // Fragile crystal shatter particles
+  // Fragile crystal shatter particles & falling debris hazards
   let crystalShards = [];
   let crystalBroken = false;
   let failureReason = "";
+  let debrisList = [];
+  let debrisCooldown = 2.8;
 
   // Lightweight balance & beam physics
   const physics = {
@@ -233,6 +235,8 @@
     crystalShards = [];
     crystalBroken = false;
     failureReason = "";
+    debrisList = [];
+    debrisCooldown = 2.8;
     angle = 0;
     targetAngle = 0;
   }
@@ -1541,11 +1545,99 @@
     }
   }
 
+  function drawDebris() {
+    for (const d of debrisList) {
+      const x = d.nx * width;
+      if (d.warning > 0) {
+        // Fair warning indicator before debris drops
+        const pulse = 0.5 + 0.5 * Math.sin(time * 12);
+        ctx.save();
+        ctx.strokeStyle = `rgba(248, 113, 113, ${0.28 + pulse * 0.35})`;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 6]);
+        ctx.beginPath();
+        ctx.moveTo(x, height * 0.14);
+        ctx.lineTo(x, height * 0.62);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = `rgba(251, 191, 36, ${0.7 + pulse * 0.3})`;
+        ctx.font = "700 16px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("▼", x, height * 0.14);
+        ctx.restore();
+      } else {
+        // Falling plaster stone
+        ctx.save();
+        ctx.translate(x, d.y);
+        ctx.rotate(d.rot);
+        ctx.fillStyle = "#a89878";
+        ctx.strokeStyle = "#f2d57e";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-d.size, -d.size * 0.4);
+        ctx.lineTo(0, -d.size);
+        ctx.lineTo(d.size, -d.size * 0.3);
+        ctx.lineTo(d.size * 0.6, d.size);
+        ctx.lineTo(-d.size * 0.7, d.size * 0.7);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  function updateDebris(dt) {
+    if (isBeginnerLevel()) return;
+    debrisCooldown -= dt;
+    if (debrisCooldown <= 0) {
+      debrisCooldown = level >= 3 ? 2.4 : 3.6;
+      debrisList.push({
+        nx: 0.36 + Math.random() * 0.28,
+        y: height * 0.14,
+        vy: 0,
+        size: 8 + Math.random() * 4,
+        rot: Math.random() * Math.PI * 2,
+        warning: 1.2, // fair warning duration (seconds)
+      });
+    }
+
+    const deck = platforms.find((p) => p.id === "deck-center");
+    const beamCx = deck ? width * (deck.nx + deck.nw / 2) : width / 2;
+    const beamCy = deck ? height * (deck.ny + deck.nh / 2) : height * 0.56;
+    const crystalX = beamCx + Math.cos(physics.beamAngle) * physics.orbPos;
+
+    for (let i = debrisList.length - 1; i >= 0; i--) {
+      const d = debrisList[i];
+      if (d.warning > 0) {
+        d.warning -= dt;
+        continue;
+      }
+      d.vy += 520 * dt;
+      d.y += d.vy * dt;
+      d.rot += 3.5 * dt;
+
+      const dx = d.nx * width;
+      if (d.y >= beamCy - 18 && d.y <= beamCy + 16) {
+        if (Math.abs(dx - crystalX) < 34) {
+          physics.orbVel += (crystalX >= dx ? 1 : -1) * 90;
+          stability = Math.max(0, stability - 18);
+          statusText.textContent = "Debris impact! Rebalance crystal!";
+        }
+        debrisList.splice(i, 1);
+      } else if (d.y > height) {
+        debrisList.splice(i, 1);
+      }
+    }
+  }
+
   function draw() {
     drawSpaceBackground();
     drawRenaissanceDome();
     drawScaffoldingAndPlatforms();
     drawBalanceOrb();
+    drawDebris();
     drawInclinometerNodes();
     drawSwitchables();
     drawInclinometerDial();
@@ -1560,6 +1652,7 @@
 
     if (currentState === GameState.PLAYING) {
       updatePhysics(dt);
+      updateDebris(dt);
     } else if (crystalShards.length > 0) {
       updateShards(dt);
     }
