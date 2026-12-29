@@ -253,7 +253,18 @@
     return btn;
   }
 
+  function isBeginnerLevel() {
+    return level === 1;
+  }
+
+  function getActiveNodes() {
+    return isBeginnerLevel()
+      ? inclinometerNodes.filter((n) => n.id === "node-2")
+      : inclinometerNodes;
+  }
+
   function formatTimer(seconds) {
+    if (isBeginnerLevel()) return "∞ Practice";
     const mins = Math.floor(seconds / 60);
     const secs = Math.floor(seconds % 60);
     return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
@@ -860,7 +871,7 @@
   function drawInclinometerNodes() {
     const r = Math.max(20, Math.min(width, height) * 0.036);
 
-    for (const node of inclinometerNodes) {
+    for (const node of getActiveNodes()) {
       const nx = width * node.nx;
       const ny = height * node.ny;
       const plat = platforms.find((p) => p.id === node.targetId);
@@ -1150,6 +1161,40 @@
 
     ctx.restore();
 
+    // Beginner-friendly directional arrows & step-by-step instruction (Level 1)
+    if (isBeginnerLevel() && currentState === GameState.PLAYING && !crystalBroken) {
+      const pulse = 0.55 + 0.45 * Math.sin(time * 5);
+      const arrowY = cy + 36;
+      const offset = physics.orbPos;
+
+      ctx.save();
+      ctx.font = "700 22px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      // Highlight which arrow guides the crystal back to center
+      if (offset > beamW * 0.08) {
+        ctx.fillStyle = `rgba(56, 189, 248, ${pulse})`;
+        ctx.fillText("←", cx - beamW * 0.28, arrowY);
+      } else if (offset < -beamW * 0.08) {
+        ctx.fillStyle = `rgba(56, 189, 248, ${pulse})`;
+        ctx.fillText("→", cx + beamW * 0.28, arrowY);
+      }
+
+      // Dynamic step-by-step instruction text
+      let stepText = "Step 1/3: Use ← / → (or A / D) to tilt gently.";
+      if (Math.abs(physics.beamAngle) > 0.03 && Math.abs(offset) > beamW * 0.11) {
+        stepText = "Step 2/3: Guide the crystal into the glowing center zone.";
+      } else if (Math.abs(offset) <= beamW * 0.11) {
+        stepText = "Step 3/3: Hold steady until Plaster Drying reaches 100%!";
+      }
+
+      ctx.fillStyle = "#f2d57e";
+      ctx.font = "600 13px system-ui, -apple-system, sans-serif";
+      ctx.fillText(stepText, cx, cy + 62);
+      ctx.restore();
+    }
+
     // Draw crystal shatter shards if broken
     for (const shard of crystalShards) {
       if (shard.alpha <= 0) continue;
@@ -1186,7 +1231,9 @@
     const beamW = width * deck.nw;
     const beamHalfW = beamW / 2;
     const safeBoundary = beamW * physics.safeBoundaryRatio;
-    const levelScale = 1 + (level - 1) * 0.25;
+    const beginner = isBeginnerLevel();
+    const levelScale = beginner ? 0.55 : 1 + (level - 1) * 0.25;
+    const maxTilt = beginner ? (14 * Math.PI) / 180 : physics.playerSensitivity;
 
     // Keyboard tilt adjustment (smooth & responsive)
     const sens = getSensitivityFactor();
@@ -1198,16 +1245,13 @@
     if (tiltLeft || tiltRight) {
       const dir = (tiltRight ? 1 : 0) - (tiltLeft ? 1 : 0);
       targetAngle = Math.max(
-        -physics.playerSensitivity,
-        Math.min(physics.playerSensitivity, targetAngle + dir * 1.15 * sens * dt)
+        -maxTilt,
+        Math.min(maxTilt, targetAngle + dir * (beginner ? 0.75 : 1.15) * sens * dt)
       );
     }
 
     // Player tilt steering + gravity torque from the crystal's offset
-    const steerTarget = Math.max(
-      -physics.playerSensitivity,
-      Math.min(physics.playerSensitivity, targetAngle)
-    );
+    const steerTarget = Math.max(-maxTilt, Math.min(maxTilt, targetAngle));
     const springTorque = (steerTarget - physics.beamAngle) * 5.2 * sens;
     const orbTorque =
       physics.orbPos * physics.balanceSensitivity * levelScale * 1.4;
@@ -1299,7 +1343,7 @@
 
   function findNodeAt(px, py) {
     const hitRadius = Math.max(24, Math.min(width, height) * 0.045);
-    for (const node of inclinometerNodes) {
+    for (const node of getActiveNodes()) {
       if (Math.hypot(px - width * node.nx, py - height * node.ny) <= hitRadius) {
         return node;
       }
